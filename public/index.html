@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Orchestrator</title>
+  <link rel="icon" href="favicon.svg">
+  <link rel="stylesheet" href="vendor/xterm.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside id="sidebar">
+    <a class="brand" href="#/"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="2.5"></circle><circle cx="8" cy="8" r="6.5"></circle></svg>Orchestrator</a>
+    <nav>
+      <a href="#/" data-nav="home">Início</a>
+      <a href="#/sessoes" data-nav="sessoes">Sessões <span id="running-count" class="count" hidden></span></a>
+      <a href="#/agentes" data-nav="agentes">Agentes e perfis</a>
+    </nav>
+    <div class="side-head">
+      <span>Projectos</span>
+      <button id="add-project" class="icon-btn" title="Adicionar projecto">+</button>
+    </div>
+    <ul id="project-list"></ul>
+  </aside>
+  <main id="main"></main>
+  <div id="toast" role="status" hidden></div>
+  <dialog id="dialog"><div id="dialog-body"></div></dialog>
+
+  <script src="vendor/xterm.js"></script>
+  <script src="vendor/addon-fit.js"></script>
+  <script src="vendor/marked.js"></script>
+  <script src="vendor/purify.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

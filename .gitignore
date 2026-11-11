@@ -1,0 +1,16 @@
+# Local data, created from examples/ on first start (never committed)
+/settings.json
+/agents.json
+/global/
+/projects/
+# Runtime state: assignments, sessions, terminal logs
+/.state/
+# Login folders of each agent profile (credentials)
+/perfis/
+
+node_modules/
+dist/
+*.log
+.vs/
+.idea/
+.vscode/

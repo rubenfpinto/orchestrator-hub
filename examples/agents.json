@@ -1,0 +1,93 @@
+{
+  "agents": {
+    "claude": {
+      "label": "Claude Code",
+      "command": "claude",
+      "configDirEnv": "CLAUDE_CONFIG_DIR",
+      "models": ["opus", "sonnet", "haiku", "fable"],
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "systemPrompt": "flag",
+      "sessionId": "preset",
+      "notes": "Options confirmed with claude 2.1.317.",
+      "activityHooks": true,
+      "usage": "claude-transcript",
+      "args": {
+        "status": [["auth", "status", "--json"]],
+        "launch": [
+          ["--session-id", "{sessionId}"],
+          ["--add-dir", "{extraDir}"],
+          ["-n", "{name}"],
+          ["--model", "{model}"],
+          ["--effort", "{effort}"],
+          ["--append-system-prompt", "{systemPrompt}"],
+          ["--mcp-config", "{mcpConfig}"],
+          ["--settings", "{settings}"],
+          ["{firstMessage}"]
+        ],
+        "resume": [
+          ["--resume", "{sessionId}"],
+          ["--add-dir", "{extraDir}"],
+          ["--model", "{model}"],
+          ["--effort", "{effort}"],
+          ["--mcp-config", "{mcpConfig}"],
+          ["--settings", "{settings}"]
+        ],
+        "login": []
+      },
+      "profiles": {
+        "default": { "label": "Default", "configDir": null }
+      }
+    },
+    "codex": {
+      "label": "Codex",
+      "command": "codex",
+      "configDirEnv": "CODEX_HOME",
+      "models": [],
+      "efforts": ["minimal", "low", "medium", "high"],
+      "systemPrompt": "firstMessage",
+      "sessionId": "none",
+      "notes": "Options confirmed with the --help output of codex-cli 0.166.0; not yet used with a real account. Effort values to be confirmed. Resume continues the most recent session (resume --last).",
+      "args": {
+        "launch": [
+          ["--add-dir", "{extraDir}"],
+          ["--model", "{model}"],
+          ["-c", "model_reasoning_effort={effort}"],
+          ["{firstMessage}"]
+        ],
+        "resume": [["resume", "--last"]],
+        "login": [["login"]]
+      },
+      "profiles": {
+        "default": { "label": "Default", "configDir": null }
+      }
+    },
+    "antigravity": {
+      "label": "Antigravity",
+      "command": "agy",
+      "configDirEnv": null,
+      "models": [],
+      "efforts": ["low", "medium", "high", "xhigh", "max"],
+      "systemPrompt": "firstMessage",
+      "sessionId": "none",
+      "notes": "Tested with agy 1.5.1. Login takes place when agy is opened without arguments. The login is stored in the Windows credential store, so only one profile is possible. Resume continues the most recent conversation (--continue). Do not use --add-dir: the agent would run its commands in that folder instead of the repository.",
+      "probe": {
+        "args": ["models"],
+        "notLoggedIn": "Please sign in",
+        "emailLog": ".gemini/antigravity-cli/cli.log",
+        "emailPattern": "authenticated successfully as (\\S+)"
+      },
+      "args": {
+        "launch": [
+          ["--model", "{model}"],
+          ["--effort", "{effort}"],
+          ["--prompt-interactive", "{firstMessage}"]
+        ],
+        "resume": [["--continue"]],
+        "login": []
+      },
+      "profiles": {
+        "default": { "label": "Default", "configDir": null }
+      }
+    }
+  }
+}

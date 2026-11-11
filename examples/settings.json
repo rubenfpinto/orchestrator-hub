@@ -1,0 +1,16 @@
+{
+  "port": 4317,
+  "defaultMode": "browser",
+  "docsDirs": ["docs", ""],
+  "tasksPerPage": 20,
+  "envRemove": [
+    "CLAUDECODE",
+    "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_MESSAGING_SOCKET",
+    "CLAUDE_CODE_MESSAGING_TOKEN",
+    "CLAUDE_CODE_SESSION_ATTENDED",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_PID"
+  ]
+}
