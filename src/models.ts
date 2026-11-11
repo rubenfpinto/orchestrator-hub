@@ -4,6 +4,7 @@ import path from 'node:path';
 import { accountOrgId, probeModels } from './accounts.ts';
 import { getAgent, loadProject, profileConfigDir } from './config.ts';
 import { paths } from './paths.ts';
+import { tr } from './i18n.ts';
 
 /**
  * Modelos e efforts que um perfil pode usar, e o que acontece quando se deixa "por omissão".
@@ -128,34 +129,34 @@ export async function profileModels(agentId: string, profileId: string, projectI
   // Definições, da mais forte para a mais fraca.
   const layers: Array<{ from: string; s: ClaudeSettings | null }> = [];
   if (projectId) {
-    layers.push({ from: 'settings.json do projecto no Orchestrator', s: await readJsonFile(path.join(paths.projects(), projectId, 'settings.json')) });
+    layers.push({ from: tr('project settings.json in the Orchestrator', 'settings.json do projecto no Orchestrator'), s: await readJsonFile(path.join(paths.projects(), projectId, 'settings.json')) });
     try {
       const repo = (await loadProject(projectId)).repoPath;
-      layers.push({ from: '.claude/settings.local.json do repo', s: await readJsonFile(path.join(repo, '.claude', 'settings.local.json')) });
-      layers.push({ from: '.claude/settings.json do repo', s: await readJsonFile(path.join(repo, '.claude', 'settings.json')) });
+      layers.push({ from: tr('repository .claude/settings.local.json', '.claude/settings.local.json do repo'), s: await readJsonFile(path.join(repo, '.claude', 'settings.local.json')) });
+      layers.push({ from: tr('repository .claude/settings.json', '.claude/settings.json do repo'), s: await readJsonFile(path.join(repo, '.claude', 'settings.json')) });
     } catch {
       /* projecto desconhecido: só as do perfil */
     }
   }
-  layers.push({ from: 'settings.json do perfil', s: await readJsonFile(path.join(configBase, 'settings.json')) });
+  layers.push({ from: tr('profile settings.json', 'settings.json do perfil'), s: await readJsonFile(path.join(configBase, 'settings.json')) });
 
   const cat = await readCatalog(configBase, await accountOrgId(agentId, profileId).catch(() => null));
 
   const effortFor = (modelId: string | null): Setting | null => {
     for (const { from, s } of layers) {
       const perModel = modelId ? str(s?.modelSettings?.[modelId]?.effortLevel) : null;
-      if (perModel) return { value: perModel, from: `${from}, para este modelo` };
+      if (perModel) return { value: perModel, from: tr(`${from}, for this model`, `${from}, para este modelo`) };
       const general = str(s?.effortLevel);
       if (general) return { value: general, from };
     }
     const m = modelId ? cat?.models.find((x) => x.id === modelId) : undefined;
     const rec = str(m?.runtime?.default_effort);
-    return rec ? { value: rec, from: 'recomendado do modelo' } : null;
+    return rec ? { value: rec, from: tr('recommended for the model', 'recomendado do modelo') } : null;
   };
 
   let defaultModel: ModelsInfo['defaultModel'] = null;
   const envModel = str(process.env.ANTHROPIC_MODEL);
-  for (const { from, s } of [...(envModel ? [{ from: 'variável ANTHROPIC_MODEL', s: { model: envModel } }] : []), ...layers]) {
+  for (const { from, s } of [...(envModel ? [{ from: tr('ANTHROPIC_MODEL variable', 'variável ANTHROPIC_MODEL'), s: { model: envModel } }] : []), ...layers]) {
     const m = str(s?.model);
     if (m) {
       const id = resolveModelId(m, cat);
@@ -178,7 +179,7 @@ export async function profileModels(agentId: string, profileId: string, projectI
       value: alias ?? m.id,
       label: older ? `${m.name ?? m.id} (${m.id})` : (m.name ?? m.id),
       older,
-      note: badge && /credit/i.test(badge) ? 'créditos à parte do plano' : badge,
+      note: badge && /credit/i.test(badge) ? tr('credits outside the plan', 'créditos à parte do plano') : badge,
       efforts: Array.isArray(m.runtime?.effort_levels) && m.runtime!.effort_levels!.length ? m.runtime!.effort_levels! : [],
       defaultEffort: effortFor(m.id),
     };

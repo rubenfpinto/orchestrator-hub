@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { HttpError } from './config.ts';
+import { tr } from './i18n.ts';
 import { paths } from './paths.ts';
 
 export interface SystemPrompt {
@@ -73,9 +74,9 @@ export async function buildSystemPrompt(
   }
   if (docs) sections.push(docsLocationSection(docs.dir, docs.currentDir));
   for (const cat of categories) {
-    if (!/^(stacks|topics)\/[\p{L}\p{N} ._-]+$/u.test(cat)) throw new HttpError(400, `Categoria inválida: ${cat}`);
+    if (!/^(stacks|topics)\/[\p{L}\p{N} ._-]+$/u.test(cat)) throw new HttpError(400, tr(`Invalid category: ${cat}`, `Categoria inválida: ${cat}`));
     const text = await readOptional(path.join(paths.global(), `${cat}.md`));
-    if (text === null) throw new HttpError(400, `Categoria não encontrada: ${cat}`);
+    if (text === null) throw new HttpError(400, tr(`Category not found: ${cat}`, `Categoria não encontrada: ${cat}`));
     sections.push(text);
     parts.push(`global/${cat}.md`);
   }
@@ -89,7 +90,7 @@ export async function buildSystemPrompt(
   if (mode) {
     for (const name of MODE_FILES[mode]) {
       const text = await readOptional(path.join(paths.global(), MODES_DIR, name));
-      if (text === null) throw new HttpError(500, `Falta o ficheiro global/${MODES_DIR}/${name}`);
+      if (text === null) throw new HttpError(500, tr(`Missing file global/${MODES_DIR}/${name}`, `Falta o ficheiro global/${MODES_DIR}/${name}`));
       sections.push(text.replace(/\{(\w+)\}/g, (m, k: string) => vars[k] ?? m));
       parts.push(`global/${MODES_DIR}/${name}`);
     }

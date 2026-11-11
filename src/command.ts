@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { HttpError } from './config.ts';
+import { tr } from './i18n.ts';
 
 /**
  * Preenche os grupos de argumentos do agents.json. Um grupo só entra se todos os seus
@@ -92,7 +93,13 @@ export function buildSpawn(resolved: Resolved, args: string[]): SpawnSpec {
   if (!resolved.viaCmd) return { file: resolved.file, args: [...resolved.prefixArgs, ...args], verbatim: false };
   for (const a of args) {
     if (/["%\r\n]/.test(a)) {
-      throw new HttpError(400, `${path.basename(resolved.path)} é um .cmd e não aceita argumentos com aspas, % ou várias linhas. Ponha as instruções do agente em modo "firstMessage".`);
+      throw new HttpError(
+        400,
+        tr(
+          `${path.basename(resolved.path)} is a .cmd file and does not accept arguments with quotes, % or several lines. Set the agent instructions to "firstMessage" mode.`,
+          `${path.basename(resolved.path)} é um .cmd e não aceita argumentos com aspas, % ou várias linhas. Ponha as instruções do agente em modo "firstMessage".`,
+        ),
+      );
     }
   }
   const line = [resolved.path, ...args].map((a) => `"${a}"`).join(' ');

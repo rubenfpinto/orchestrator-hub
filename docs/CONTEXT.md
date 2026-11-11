@@ -203,7 +203,8 @@ Antigravity has no account command. The application runs `agy models` (the `prob
 - `defaultMode` (`browser` | `external`);
 - `envRemove` (environment variables not passed to agents, such as those a Claude Code session leaves in the environment);
 - `docsDirs` (`["docs", ""]`: repository folders searched for the project documents, in order; `""` = root);
-- `tasksPerPage` (default 20).
+- `tasksPerPage` (default 20);
+- `language` (`en` | `pt`, default `en`): language of the interface and of the server messages, changed with the EN / PT selector at the bottom of the sidebar.
 
 **`agents.json`**: one agent per key (`claude`, `codex`, `antigravity`):
 - `command` (looked up in `PATH`; npm `.cmd` shims are unwrapped and run with Node, to avoid the quoting rules of `cmd.exe`);
@@ -263,8 +264,17 @@ Requirements: Node 24 (`node -v`). After cloning: `npm install`.
 - **External window test:** `ORCH_TEST_EXTERNAL=1 node --test --test-name-pattern="janela externa" test/server.test.ts` (opens and closes a console).
 - **Code:** `src/main.ts` (start-up), `src/server.ts` (HTTP, API, WebSocket, security), `src/sessions.ts` (launch, resume, stop, state), `src/launcher.ts` (runs inside the terminal and starts the agent), `src/command.ts` (arguments and executables), `src/prompt.ts` (instructions and first message), `src/git.ts` (isolated copies, merge), `src/hook.ts` (Claude Code state hook), `src/accounts.ts` (profile accounts), `src/models.ts`, `src/usage.ts`, `src/tasks.ts`, `src/config.ts`; interface in `public/`.
 
+## Interface language
+
+The interface is available in English and Portuguese. The language is stored in the `language` field of `settings.json` and changed with the EN / PT selector in the sidebar (`PUT /api/settings/language`).
+
+- Every user-facing text is written where it is used, in both languages: `tr('English', 'Português')`. The server uses `tr` from `src/i18n.ts`; the interface uses the `tr` defined at the top of `public/app.js`.
+- The server reads the language whenever it loads `settings.json`, so error messages, session titles, the defaults shown in the form and the notices written by the launcher follow the selected language.
+- Task `status` values (`pronta`, `por-detalhar`, `bloqueada`) are data read from the task files and do not change; only their displayed label is translated.
+- Session titles are stored when a session is created and keep the language of that moment.
+
 ## Conventions of this repository
 
 - Documentation (`README.md`, `docs/`) is written in English.
-- The user interface, code comments and test names are currently in Portuguese.
+- The user interface is available in English and Portuguese (see "Interface language"). Code comments and test names are currently in Portuguese.
 - No personal data is committed: the local data files listed above are excluded from git and created from `examples/`.

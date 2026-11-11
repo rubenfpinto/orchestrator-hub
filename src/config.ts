@@ -1,6 +1,7 @@
 import { cp, readFile, writeFile, readdir, mkdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { APP_DIR, paths } from './paths.ts';
+import { DEFAULT_LANGUAGE, isLanguage, setLanguage, tr, type Language } from './i18n.ts';
 
 export type Mode = 'browser' | 'external';
 
@@ -17,6 +18,8 @@ export interface Settings {
   docsDirs: string[];
   /** Tasks por página na lista de tasks do projecto. */
   tasksPerPage: number;
+  /** Língua da interface e das mensagens do servidor. */
+  language: Language;
 }
 
 export interface Profile {
@@ -82,12 +85,12 @@ export async function readJson<T>(file: string): Promise<T> {
   try {
     text = await readFile(file, 'utf8');
   } catch {
-    throw new HttpError(500, `Não consegui ler ${file}`);
+    throw new HttpError(500, tr(`Could not read ${file}`, `Não consegui ler ${file}`));
   }
   try {
     return JSON.parse(text.replace(/^\uFEFF/, '')) as T;
   } catch (e) {
-    throw new HttpError(500, `JSON inválido em ${file}: ${(e as Error).message}`);
+    throw new HttpError(500, tr(`Invalid JSON in ${file}: ${(e as Error).message}`, `JSON inválido em ${file}: ${(e as Error).message}`));
   }
 }
 
@@ -136,7 +139,7 @@ export async function ensureDataFiles(examplesDir = EXAMPLES_DIR): Promise<strin
 
 export async function loadSettings(): Promise<Settings> {
   const s = await readJson<Partial<Settings>>(paths.settings());
-  return {
+  const settings: Settings = {
     port: Number(process.env.ORCH_PORT ?? s.port ?? 4317),
     // Sem devRoot, a pasta onde está o próprio Orchestrator (os projectos costumam estar ao lado dele).
     devRoot: s.devRoot ?? path.dirname(APP_DIR),
@@ -144,7 +147,18 @@ export async function loadSettings(): Promise<Settings> {
     envRemove: s.envRemove ?? [],
     docsDirs: Array.isArray(s.docsDirs) ? s.docsDirs.filter(isDocsDir) : ['docs', ''],
     tasksPerPage: Number.isInteger(s.tasksPerPage) && s.tasksPerPage! > 0 ? s.tasksPerPage! : 20,
+    language: isLanguage(s.language) ? s.language : DEFAULT_LANGUAGE,
   };
+  // As mensagens seguem sempre o settings.json (também quando é alterado à mão).
+  setLanguage(settings.language);
+  return settings;
+}
+
+/** Muda a língua no settings.json, sem mexer nos outros campos. */
+export async function saveLanguage(language: Language): Promise<void> {
+  const raw = await readJson<Record<string, unknown>>(paths.settings());
+  await writeJson(paths.settings(), { ...raw, language });
+  setLanguage(language);
 }
 
 /** Pasta relativa dentro do repo ("" = raiz), sem subir de nível nem caminhos absolutos. */
@@ -179,7 +193,7 @@ export async function saveAgents(data: AgentsFile): Promise<void> {
 export async function getAgent(agentId: string): Promise<AgentDef> {
   const { agents } = await loadAgents();
   const a = agents[agentId];
-  if (!a) throw new HttpError(400, `Agente desconhecido: ${agentId}`);
+  if (!a) throw new HttpError(400, tr(`Unknown agent: ${agentId}`, `Agente desconhecido: ${agentId}`));
   return a;
 }
 
@@ -217,11 +231,11 @@ export async function listProjects(): Promise<ProjectDef[]> {
 }
 
 export async function loadProject(id: string): Promise<ProjectDef> {
-  if (!isSafeName(id)) throw new HttpError(400, 'ID de projecto inválido');
+  if (!isSafeName(id)) throw new HttpError(400, tr('Invalid project ID', 'ID de projecto inválido'));
   const file = path.join(paths.projects(), id, 'project.json');
-  if (!(await exists(file))) throw new HttpError(404, `Projecto não encontrado: ${id}`);
+  if (!(await exists(file))) throw new HttpError(404, tr(`Project not found: ${id}`, `Projecto não encontrado: ${id}`));
   const p = await readJson<Partial<ProjectDef>>(file);
-  if (!p.repoPath) throw new HttpError(500, `${file} não tem repoPath`);
+  if (!p.repoPath) throw new HttpError(500, tr(`${file} has no repoPath`, `${file} não tem repoPath`));
   return {
     id,
     name: p.name ?? id,
@@ -269,11 +283,11 @@ export async function listCandidates(settings: Settings): Promise<string[]> {
 }
 
 export async function createProject(settings: Settings, folder: string): Promise<ProjectDef> {
-  if (!isSafeName(folder)) throw new HttpError(400, 'Nome de pasta inválido');
+  if (!isSafeName(folder)) throw new HttpError(400, tr('Invalid folder name', 'Nome de pasta inválido'));
   const repoPath = path.join(settings.devRoot, folder);
-  if (!(await exists(repoPath))) throw new HttpError(404, `Não existe ${repoPath}`);
+  if (!(await exists(repoPath))) throw new HttpError(404, tr(`${repoPath} does not exist`, `Não existe ${repoPath}`));
   const dir = path.join(paths.projects(), folder);
-  if (await exists(path.join(dir, 'project.json'))) throw new HttpError(409, 'O projecto já está registado');
+  if (await exists(path.join(dir, 'project.json'))) throw new HttpError(409, tr('The project is already registered', 'O projecto já está registado'));
   const { agents } = await loadAgents();
   const defaultAgent = agents.claude ? 'claude' : (Object.keys(agents)[0] ?? null);
   const defaultProfile = defaultAgent ? (orderedProfileIds(agents[defaultAgent])[0] ?? null) : null;

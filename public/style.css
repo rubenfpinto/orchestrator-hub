@@ -101,6 +101,10 @@ h3 { font-size: 14px; font-weight: 600; color: var(--strong); }
 button.link-btn { background: none; border: none; color: var(--muted); padding: 2px 0; font-size: 12px; }
 button.link-btn:hover:not(:disabled) { color: var(--text); text-decoration: underline; }
 #project-list .meta { margin-left: auto; color: var(--muted); font-size: 12px; }
+/* Selector de língua, no fundo da barra lateral. */
+.lang-switch { display: flex; gap: 4px; margin-top: auto; padding: 12px 20px 16px; }
+.lang-switch button { font-family: var(--mono); font-size: 12px; color: var(--muted); border-color: var(--border); }
+.lang-switch button.active { color: var(--strong); border-color: var(--accent); background: var(--panel-2); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
 .dot.info { background: var(--accent); }
 .dot.ok { background: var(--ok); }

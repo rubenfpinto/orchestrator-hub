@@ -3,6 +3,7 @@
   "defaultMode": "browser",
   "docsDirs": ["docs", ""],
   "tasksPerPage": 20,
+  "language": "en",
   "envRemove": [
     "CLAUDECODE",
     "CLAUDE_CODE_CHILD_SESSION",

@@ -4,6 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { loadAgents, loadSettings, profileConfigDir, type AgentDef } from './config.ts';
 import { buildSpawn, fillTemplate, resolveExecutable } from './command.ts';
+import { tr } from './i18n.ts';
+
+const noResponse = () => new Error(tr('no response', 'sem resposta'));
 
 /** Só estes campos saem para a interface (nunca tokens). */
 export interface Account {
@@ -33,7 +36,7 @@ function run(file: string, args: string[], env: NodeJS.ProcessEnv): Promise<stri
     execFile(file, args, { env, windowsHide: true, timeout: 20000 }, (err, stdout) => {
       // O "auth status" pode sair com código ≠ 0 quando não há login, mas o JSON vem na mesma.
       if (stdout && String(stdout).trim().startsWith('{')) resolve(String(stdout));
-      else reject(err ?? new Error('sem resposta'));
+      else reject(err ?? noResponse());
     });
   });
 }
@@ -45,13 +48,13 @@ async function probeText(agentId: string, agent: AgentDef, refresh: boolean): Pr
   const cached = probes.get(agentId);
   if (!refresh && cached && Date.now() - cached.at < TTL) return cached.text;
   const resolved = resolveExecutable(agent.command);
-  if (!resolved || !agent.probe) throw new Error('sem comando');
+  if (!resolved || !agent.probe) throw new Error(tr('no command', 'sem comando'));
   const settings = await loadSettings();
   const spec = buildSpawn(resolved, agent.probe.args);
   const text = await new Promise<string>((resolve) => {
     execFile(spec.file, spec.args, { env: cleanEnv(settings.envRemove), windowsHide: true, timeout: 20000 }, (_err, stdout, stderr) => resolve(`${stdout}\n${stderr}`));
   });
-  if (!text.trim()) throw new Error('sem resposta');
+  if (!text.trim()) throw noResponse();
   probes.set(agentId, { text, at: Date.now() });
   return text;
 }

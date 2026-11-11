@@ -16,6 +16,7 @@ The instructions given to the agents (rules, working modes and the task template
 - Several agents per project, either in the main repository or in isolated copies (`git worktree`), with merge or agent-assisted integration.
 - Session states from Claude Code hooks: working, needs attention, waiting.
 - "Detail" mode, which turns a rough task into a task ready for execution, and "Organise" mode, which brings a repository into the expected document format.
+- Interface in English and Portuguese, selected in the sidebar.
 
 ## Requirements
 
@@ -45,7 +46,7 @@ The following files and folders are personal data. They live in the Orchestrator
 
 | Path | Content |
 |---|---|
-| `settings.json` | Port, projects folder (`devRoot`), default launch mode, document folders, tasks per page |
+| `settings.json` | Port, projects folder (`devRoot`), default launch mode, document folders, tasks per page, interface language |
 | `agents.json` | Agents, their command-line options and the account profiles |
 | `global/` | Instructions sent to the agents: `core.md` and the files in `modes/` |
 | `projects/<name>/` | One folder per registered project: `project.json` and, optionally, `rules.md`, `mcp.json`, `settings.json` |

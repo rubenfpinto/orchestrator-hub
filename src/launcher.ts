@@ -8,6 +8,7 @@
 import { spawn } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { isLanguage, setLanguage, tr } from './i18n.ts';
 
 interface LaunchSpec {
   title: string;
@@ -18,15 +19,17 @@ interface LaunchSpec {
   cwd: string;
   env: Record<string, string>;
   envRemove: string[];
+  language?: string;
 }
 
 const dir = process.argv[2];
 if (!dir) {
-  console.error('Uso: node launcher.ts <pasta da sessão>');
+  console.error('Usage: node launcher.ts <session folder>');
   process.exit(2);
 }
 
 const spec = JSON.parse(readFileSync(path.join(dir, 'spec.json'), 'utf8')) as LaunchSpec;
+if (isLanguage(spec.language)) setLanguage(spec.language);
 const started = Date.now();
 
 function writeExit(data: Record<string, unknown>): void {
@@ -40,7 +43,8 @@ function writeExit(data: Record<string, unknown>): void {
 function finish(code: number): void {
   // Na janela externa, se o agente falhar, a janela fica aberta para se ler o erro.
   if (spec.mode === 'external' && code !== 0) {
-    process.stdout.write(`\r\n\x1b[33m[Orchestrator] O agente terminou com o código ${code}. Carrega Enter para fechar.\x1b[0m\r\n`);
+    const text = tr(`The agent exited with code ${code}. Press Enter to close.`, `O agente terminou com o código ${code}. Carrega Enter para fechar.`);
+    process.stdout.write(`\r\n\x1b[33m[Orchestrator] ${text}\x1b[0m\r\n`);
     process.stdin.resume();
     process.stdin.once('data', () => process.exit(code));
     return;
@@ -71,7 +75,8 @@ let done = false;
 child.on('error', (err) => {
   if (done) return;
   done = true;
-  process.stdout.write(`\r\n\x1b[31m[Orchestrator] Não consegui lançar ${spec.file}: ${err.message}\x1b[0m\r\n`);
+  const text = tr(`Could not start ${spec.file}: ${err.message}`, `Não consegui lançar ${spec.file}: ${err.message}`);
+  process.stdout.write(`\r\n\x1b[31m[Orchestrator] ${text}\x1b[0m\r\n`);
   writeExit({ exitCode: -1, error: err.message });
   finish(1);
 });

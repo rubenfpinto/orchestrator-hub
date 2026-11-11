@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { HttpError, exists } from './config.ts';
+import { tr } from './i18n.ts';
 
 export interface GitResult {
   code: number;
@@ -67,9 +68,9 @@ export interface WorktreeRef {
 /** Cria uma cópia isolada (git worktree) num branch novo, a partir do HEAD do repo principal. */
 export async function createWorktree(repoPath: string, root: string, label: string): Promise<WorktreeRef> {
   const st = await repoStatus(repoPath);
-  if (!st.isRepo) throw new HttpError(400, 'Este projecto não é um repositório git: não dá para criar uma cópia isolada.');
-  if (!st.branch || st.branch === 'HEAD') throw new HttpError(400, 'O repo principal não está num branch (HEAD solto).');
-  const base = await gitOk(repoPath, ['rev-parse', 'HEAD'], 'Não consegui ler o HEAD');
+  if (!st.isRepo) throw new HttpError(400, tr('This project is not a git repository: an isolated copy cannot be created.', 'Este projecto não é um repositório git: não dá para criar uma cópia isolada.'));
+  if (!st.branch || st.branch === 'HEAD') throw new HttpError(400, tr('The main repository is not on a branch (detached HEAD).', 'O repo principal não está num branch (HEAD solto).'));
+  const base = await gitOk(repoPath, ['rev-parse', 'HEAD'], tr('Could not read HEAD', 'Não consegui ler o HEAD'));
   const slug = slugify(label);
   let n = 1;
   let branch = `orch/${slug}`;
@@ -80,7 +81,7 @@ export async function createWorktree(repoPath: string, root: string, label: stri
     wtPath = path.join(root, `${slug}-${n}`);
   }
   await mkdir(root, { recursive: true });
-  await gitOk(repoPath, ['worktree', 'add', '-b', branch, wtPath, base], 'Não consegui criar a cópia isolada');
+  await gitOk(repoPath, ['worktree', 'add', '-b', branch, wtPath, base], tr('Could not create the isolated copy', 'Não consegui criar a cópia isolada'));
   return { repoPath, path: wtPath, branch, base, baseBranch: st.branch };
 }
 
@@ -115,14 +116,35 @@ export async function worktreeInfo(wt: WorktreeRef): Promise<WorktreeInfo> {
 export async function mergeWorktree(wt: WorktreeRef): Promise<string> {
   const main = await repoStatus(wt.repoPath);
   if (main.branch !== wt.baseBranch) {
-    throw new HttpError(409, `O repo principal está no branch "${main.branch}" e não no "${wt.baseBranch}". Mude de branch ou use "Integrar com agente".`);
+    throw new HttpError(
+      409,
+      tr(
+        `The main repository is on branch "${main.branch}", not on "${wt.baseBranch}". Switch branches or use "Integrate with agent".`,
+        `O repo principal está no branch "${main.branch}" e não no "${wt.baseBranch}". Mude de branch ou use "Integrar com agente".`,
+      ),
+    );
   }
   const tracked = (await git(wt.repoPath, ['status', '--porcelain', '--untracked-files=no'])).stdout.trim();
-  if (tracked) throw new HttpError(409, 'O repo principal tem alterações por commitar. Faça commit delas (ou use "Integrar com agente") antes do merge.');
+  if (tracked) {
+    throw new HttpError(
+      409,
+      tr(
+        'The main repository has uncommitted changes. Commit them (or use "Integrate with agent") before the merge.',
+        'O repo principal tem alterações por commitar. Faça commit delas (ou use "Integrar com agente") antes do merge.',
+      ),
+    );
+  }
   const r = await git(wt.repoPath, ['merge', '--no-ff', '--no-edit', wt.branch]);
   if (r.code !== 0) {
     await git(wt.repoPath, ['merge', '--abort']);
-    throw new HttpError(409, `O merge tem conflitos e foi desfeito (nada mudou). Use "Integrar com agente" para os resolver.\n${(r.stdout + r.stderr).trim()}`);
+    const output = (r.stdout + r.stderr).trim();
+    throw new HttpError(
+      409,
+      tr(
+        `The merge has conflicts and was aborted (nothing changed). Use "Integrate with agent" to resolve them.\n${output}`,
+        `O merge tem conflitos e foi desfeito (nada mudou). Use "Integrar com agente" para os resolver.\n${output}`,
+      ),
+    );
   }
   return r.stdout.trim();
 }
@@ -131,14 +153,16 @@ export async function mergeWorktree(wt: WorktreeRef): Promise<string> {
 export async function removeWorktree(wt: WorktreeRef, force: boolean): Promise<void> {
   const info = await worktreeInfo(wt);
   if (!force) {
-    if (info.uncommitted.length) throw new HttpError(409, `A cópia tem ${info.uncommitted.length} alteração(ões) por commitar.`);
-    if (info.commits.length && !info.merged) throw new HttpError(409, `O branch ${wt.branch} tem ${info.commits.length} commit(s) por integrar.`);
+    const n = info.uncommitted.length;
+    if (n) throw new HttpError(409, tr(`The copy has ${n} uncommitted change(s).`, `A cópia tem ${n} alteração(ões) por commitar.`));
+    const c = info.commits.length;
+    if (c && !info.merged) throw new HttpError(409, tr(`Branch ${wt.branch} has ${c} commit(s) not yet integrated.`, `O branch ${wt.branch} tem ${c} commit(s) por integrar.`));
   }
   if (await exists(wt.path)) {
-    await gitOk(wt.repoPath, ['worktree', 'remove', ...(force ? ['--force'] : []), wt.path], 'Não consegui apagar a cópia');
+    await gitOk(wt.repoPath, ['worktree', 'remove', ...(force ? ['--force'] : []), wt.path], tr('Could not delete the copy', 'Não consegui apagar a cópia'));
   }
   await git(wt.repoPath, ['worktree', 'prune']);
   if ((await git(wt.repoPath, ['rev-parse', '--verify', '--quiet', `refs/heads/${wt.branch}`])).code === 0) {
-    await gitOk(wt.repoPath, ['branch', force ? '-D' : '-d', wt.branch], 'Não consegui apagar o branch');
+    await gitOk(wt.repoPath, ['branch', force ? '-D' : '-d', wt.branch], tr('Could not delete the branch', 'Não consegui apagar o branch'));
   }
 }

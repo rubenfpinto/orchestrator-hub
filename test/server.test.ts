@@ -301,6 +301,26 @@ test('task por detalhar não se lança', async () => {
   assert.match(r.data.error, /por-detalhar/);
 });
 
+test('língua: inglês por omissão, muda no settings.json e as mensagens do servidor acompanham', async () => {
+  assert.equal((await call('GET', '/api/state')).data.settings.language, 'en');
+  const missing = () => call('GET', '/api/projects/NaoExiste');
+  assert.match((await missing()).data.error, /^Project not found/);
+
+  assert.equal((await call('PUT', '/api/settings/language', { language: 'xx' })).status, 400);
+  const pt = await call('PUT', '/api/settings/language', { language: 'pt' });
+  assert.equal(pt.status, 200, JSON.stringify(pt.data));
+  try {
+    const saved = JSON.parse(readFileSync(path.join(root, 'settings.json'), 'utf8'));
+    assert.equal(saved.language, 'pt');
+    assert.equal(saved.devRoot, path.join(root, 'dev'), 'os outros campos ficam');
+    assert.equal((await call('GET', '/api/state')).data.settings.language, 'pt');
+    assert.match((await missing()).data.error, /^Projecto não encontrado/);
+  } finally {
+    await call('PUT', '/api/settings/language', { language: 'en' });
+  }
+  assert.match((await missing()).data.error, /^Project not found/);
+});
+
 test('detalhar: aceita task por-detalhar e junta as instruções do modo', async () => {
   const r = await call('POST', '/api/preview', { kind: 'detail', projectId: 'Demo', taskFile: '002-ideia.md', agent: 'fake', profile: 'a' });
   assert.equal(r.status, 200, JSON.stringify(r.data));
@@ -345,15 +365,15 @@ test('modelos do perfil: lista do catálogo da conta e o que fica por omissão',
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(r.data.source, 'catalog');
   assert.deepEqual(r.data.models.map((m: any) => [m.value, m.older]), [['grande', false], ['m-caro-1', false], ['m-grande-1', true]]);
-  assert.match(r.data.models[1].note, /créditos/);
-  assert.deepEqual(r.data.defaultModel, { value: 'grande', from: 'settings.json do perfil', label: 'Grande 2 (grande)' });
+  assert.match(r.data.models[1].note, /credits outside the plan/);
+  assert.deepEqual(r.data.defaultModel, { value: 'grande', from: 'profile settings.json', label: 'Grande 2 (grande)' });
   assert.equal(r.data.defaultEffort.value, 'high');
-  assert.equal(r.data.models[1].defaultEffort.from, 'recomendado do modelo');
+  assert.equal(r.data.models[1].defaultEffort.from, 'recommended for the model');
 
   // as definições do projecto no Orchestrator ganham às do perfil
   writeFileSync(path.join(root, 'projects', 'Demo', 'settings.json'), JSON.stringify({ effortLevel: 'low' }));
   const r2 = await call('POST', '/api/models', { agent: 'fake', profile: 'a', projectId: 'Demo' });
-  assert.deepEqual(r2.data.defaultEffort, { value: 'low', from: 'settings.json do projecto no Orchestrator' });
+  assert.deepEqual(r2.data.defaultEffort, { value: 'low', from: 'project settings.json in the Orchestrator' });
   rmSync(path.join(root, 'projects', 'Demo', 'settings.json'));
 });
 
@@ -492,7 +512,7 @@ test('diálogo de confiança: precisa de ti até responder', async () => {
     const s = await stateOf(r.data.id);
     return s?.state === 'needs' ? s : undefined;
   });
-  assert.match(a.message, /seta para baixo/);
+  assert.match(a.message, /down arrow/);
   t.ws.send(JSON.stringify({ t: 'i', d: '\r' }));
   await waitFor('a trabalhar', async () => (await stateOf(r.data.id))?.state === 'working');
   await call('POST', `/api/sessions/${r.data.id}/stop`, {});

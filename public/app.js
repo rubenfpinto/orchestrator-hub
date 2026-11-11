@@ -1,6 +1,55 @@
 'use strict';
 /* Orchestrator — interface (JavaScript simples, sem passo de compilação). */
 
+// ------------------------------------------------------------------ língua
+
+/** Língua da interface: vem do settings.json (campo "language"), através de /api/state. */
+let LANG = 'en';
+/** O texto na língua actual: tr('inglês', 'português'). */
+const tr = (en, pt) => (LANG === 'pt' ? pt : en);
+const locale = () => (LANG === 'pt' ? 'pt-PT' : 'en-GB');
+const LANGUAGES = [
+  ['en', 'EN', 'English'],
+  ['pt', 'PT', 'Português'],
+];
+
+/** Textos fixos do index.html (barra lateral). */
+function staticTexts() {
+  return {
+    'nav.home': tr('Home', 'Início'),
+    'nav.sessions': tr('Sessions', 'Sessões'),
+    'nav.agents': tr('Agents and profiles', 'Agentes e perfis'),
+    'nav.projects': tr('Projects', 'Projectos'),
+  };
+}
+
+function applyStaticTexts() {
+  document.documentElement.lang = LANG === 'pt' ? 'pt-PT' : 'en';
+  const texts = staticTexts();
+  for (const el of document.querySelectorAll('[data-text]')) el.textContent = texts[el.dataset.text] ?? '';
+  $('#add-project').title = tr('Add project', 'Adicionar projecto');
+  const sw = $('#lang-switch');
+  sw.setAttribute('aria-label', tr('Language', 'Língua'));
+  sw.replaceChildren(
+    ...LANGUAGES.map(([code, short, name]) =>
+      h('button', { class: `small${code === LANG ? ' active' : ''}`, title: name, 'aria-pressed': code === LANG ? 'true' : 'false', onclick: () => setLanguage(code) }, short),
+    ),
+  );
+}
+
+async function setLanguage(code) {
+  if (code === LANG) return;
+  try {
+    await api('PUT', '/api/settings/language', { language: code });
+    store.meta = await api('GET', '/api/state');
+    LANG = store.meta.settings.language;
+    applyStaticTexts();
+    render();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
 // ------------------------------------------------------------------ utilitários
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -48,8 +97,10 @@ function toast(msg, isErr = false) {
 
 function fmtDate(iso) {
   if (!iso) return '';
-  return new Date(iso).toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return new Date(iso).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
+
+const fmtInt = (n) => n.toLocaleString(locale());
 
 function openDialog(...content) {
   const d = $('#dialog');
@@ -86,16 +137,20 @@ function confirmButton(label, confirmLabel, action, cls = 'danger') {
 
 // ------------------------------------------------------------------ estados
 
-const STATE = {
-  working: ['info', 'a trabalhar'],
-  needs: ['needs', 'precisa de ti'],
-  idle: ['idle', 'à espera de ti'],
-  starting: ['info', 'a arrancar'],
-  running: ['info', 'a correr'],
-  ended: ['', 'terminada'],
-  interrupted: ['warn', 'interrompida'],
-  failed: ['err failed', 'falhou'],
-};
+/** Classe e texto de cada estado de sessão. */
+function stateInfo(k) {
+  const states = {
+    working: ['info', tr('working', 'a trabalhar')],
+    needs: ['needs', tr('needs you', 'precisa de ti')],
+    idle: ['idle', tr('waiting for you', 'à espera de ti')],
+    starting: ['info', tr('starting', 'a arrancar')],
+    running: ['info', tr('running', 'a correr')],
+    ended: ['', tr('ended', 'terminada')],
+    interrupted: ['warn', tr('interrupted', 'interrompida')],
+    failed: ['err failed', tr('failed', 'falhou')],
+  };
+  return states[k] ?? ['', k];
+}
 
 /** Estado a mostrar: nas sessões a correr vem dos hooks do agente (quando os há). */
 function stateOf(s) {
@@ -106,23 +161,28 @@ function stateOf(s) {
 
 function statePill(s) {
   const k = stateOf(s);
-  const [cls, label] = STATE[k] ?? ['', k];
-  const tip = s.activity?.message || (k === 'idle' ? 'Acabou a sua vez e está à espera de nova instrução.' : null);
+  const [cls, label] = stateInfo(k);
+  const tip = s.activity?.message || (k === 'idle' ? tr('Its turn is over and it is waiting for a new instruction.', 'Acabou a sua vez e está à espera de nova instrução.') : null);
   return h('span', { class: `pill ${cls}`, title: tip }, k === 'working' ? h('span', { class: 'spin' }) : null, label);
 }
 
 const waitingForMe = (s) => s.status === 'running' && (s.activity?.state === 'needs' || s.activity?.state === 'idle');
 
+/** Estados das tasks: o valor fica como está no ficheiro (é o que a app lê); só o texto muda com a língua. */
 const TASK_PILL = { pronta: 'ok', 'por-detalhar': 'warn', bloqueada: 'err' };
-const taskPill = (s) => h('span', { class: `pill ${TASK_PILL[s] ?? ''}` }, s);
-const modeLabel = (m) => (m === 'external' ? 'janela externa' : 'browser');
+function taskStatusLabel(s) {
+  const labels = { pronta: tr('ready', 'pronta'), 'por-detalhar': tr('to be detailed', 'por detalhar'), bloqueada: tr('blocked', 'bloqueada') };
+  return labels[s] ?? s;
+}
+const taskPill = (s) => h('span', { class: `pill ${TASK_PILL[s] ?? ''}`, title: s }, taskStatusLabel(s));
+const modeLabel = (m) => (m === 'external' ? tr('external window', 'janela externa') : 'browser');
 
 function accountLine(agentId, profileId) {
   const a = store.accounts?.[`${agentId}/${profileId}`];
   if (!a) return null;
-  if (a.error) return h('span', { class: 'note' }, 'não consegui ver a conta');
-  if (a.loggedIn === false) return h('span', { style: 'color:var(--warn)' }, 'sem login');
-  return h('span', { title: [a.orgName, a.plan].filter(Boolean).join(' · ') }, a.email || a.orgName || 'com login');
+  if (a.error) return h('span', { class: 'note', title: a.error }, tr('could not read the account', 'não consegui ver a conta'));
+  if (a.loggedIn === false) return h('span', { style: 'color:var(--warn)' }, tr('not logged in', 'sem login'));
+  return h('span', { title: [a.orgName, a.plan].filter(Boolean).join(' · ') }, a.email || a.orgName || tr('logged in', 'com login'));
 }
 
 // ------------------------------------------------------------------ estado global
@@ -177,7 +237,7 @@ function visibleProjects() {
 function archivedToggle() {
   const n = store.projects.filter((p) => p.archived).length;
   if (!n) return null;
-  return h('button', { class: 'small link-btn', onclick: () => setShowArchived(!showArchived) }, showArchived ? 'Esconder arquivados' : `Mostrar arquivados (${n})`);
+  return h('button', { class: 'small link-btn', onclick: () => setShowArchived(!showArchived) }, showArchived ? tr('Hide archived', 'Esconder arquivados') : tr(`Show archived (${n})`, `Mostrar arquivados (${n})`));
 }
 
 function renderSidebar() {
@@ -189,15 +249,15 @@ function renderSidebar() {
       const mine = store.sessions.filter((s) => s.status === 'running' && s.projectId === p.id);
       const dotCls = mine.some((s) => s.activity?.state === 'needs') ? 'warn' : mine.some(waitingForMe) ? 'ok' : mine.length ? 'info' : null;
       return h('li', {},
-        h('a', { href: `#/p/${enc(p.id)}`, class: [route.startsWith(`#/p/${enc(p.id)}`) ? 'active' : '', p.archived ? 'archived' : ''].join(' ').trim() || null, title: p.archived ? 'Arquivado' : null },
-          dotCls ? h('span', { class: `dot ${dotCls}`, title: `${mine.length} agente(s)` }) : null,
+        h('a', { href: `#/p/${enc(p.id)}`, class: [route.startsWith(`#/p/${enc(p.id)}`) ? 'active' : '', p.archived ? 'archived' : ''].join(' ').trim() || null, title: p.archived ? tr('Archived', 'Arquivado') : null },
+          dotCls ? h('span', { class: `dot ${dotCls}`, title: tr(`${mine.length} agent(s)`, `${mine.length} agente(s)`) }) : null,
           p.name,
-          h('span', { class: 'meta' }, mine.length > 1 ? `${mine.length} ag.` : p.taskCount ? String(p.taskCount) : ''),
+          h('span', { class: 'meta' }, mine.length > 1 ? tr(`${mine.length} ag.`, `${mine.length} ag.`) : p.taskCount ? String(p.taskCount) : ''),
         ),
       );
     }),
   );
-  if (!store.projects.length) list.append(h('li', { class: 'note', style: 'padding:6px 8px' }, 'Nenhum projecto registado.'));
+  if (!store.projects.length) list.append(h('li', { class: 'note', style: 'padding:6px 8px' }, tr('No projects registered.', 'Nenhum projecto registado.')));
   if (toggle) list.append(h('li', { style: 'padding:4px 8px' }, toggle));
 
   const running = store.sessions.filter((s) => s.status === 'running' && s.kind !== 'login');
@@ -206,7 +266,7 @@ function renderSidebar() {
   badge.hidden = !running.length;
   badge.textContent = waiting ? `${waiting}/${running.length}` : String(running.length);
   badge.className = `count ${waiting ? 'warn' : ''}`;
-  badge.title = waiting ? `${waiting} à tua espera de ${running.length} a correr` : `${running.length} a correr`;
+  badge.title = waiting ? tr(`${waiting} waiting for you out of ${running.length} running`, `${waiting} à tua espera de ${running.length} a correr`) : tr(`${running.length} running`, `${running.length} a correr`);
   document.title = waiting ? `(${waiting}) Orchestrator` : 'Orchestrator';
 
   for (const a of document.querySelectorAll('[data-nav]')) {
@@ -230,8 +290,8 @@ async function render() {
     if (parts[0] === 'p' && parts[1] && parts[2] === 't' && parts[3]) await viewTask(main, parts[1], parts[3]);
     else if (parts[0] === 'p' && parts[1]) await viewProject(main, parts[1], parts[2] || 'tasks');
     else if (parts[0] === 's' && parts[1]) await viewTerminal(main, parts[1]);
-    else if (parts[0] === 'sessoes') viewSessions(main);
-    else if (parts[0] === 'agentes') await viewAgents(main);
+    else if (parts[0] === 'sessions') viewSessions(main);
+    else if (parts[0] === 'agents') await viewAgents(main);
     else viewHome(main);
   } catch (e) {
     main.replaceChildren(h('div', { class: 'err-box' }, e.message));
@@ -243,31 +303,32 @@ async function render() {
 function viewHome(main) {
   const draw = () => {
     const running = store.sessions.filter((s) => s.status === 'running' && s.kind !== 'login');
+    const devRoot = store.meta.settings.devRoot;
     main.replaceChildren(
       h('div', { class: 'page-head' },
-        h('div', { class: 'grow' }, h('h1', {}, 'Início'), h('div', { class: 'sub' }, `Projectos em ${store.meta.settings.devRoot}`)),
+        h('div', { class: 'grow' }, h('h1', {}, tr('Home', 'Início')), h('div', { class: 'sub' }, tr(`Projects in ${devRoot}`, `Projectos em ${devRoot}`))),
       ),
       h('div', { class: 'stack' },
         usageTodayCard(),
         h('section', { class: 'card' },
-          h('h2', {}, 'Agentes a correr'),
-          running.length ? sessionTable(running, true) : h('div', { class: 'note' }, 'Nenhum agente a correr. Abra um projecto para lançar um.'),
+          h('h2', {}, tr('Running agents', 'Agentes a correr')),
+          running.length ? sessionTable(running, true) : h('div', { class: 'note' }, tr('No agents running. Open a project to launch one.', 'Nenhum agente a correr. Abra um projecto para lançar um.')),
         ),
         h('section', { class: 'card' },
-          h('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:10px' }, h('h2', { style: 'margin:0' }, 'Projectos'), archivedToggle()),
+          h('div', { class: 'row', style: 'justify-content:space-between;margin-bottom:10px' }, h('h2', { style: 'margin:0' }, tr('Projects', 'Projectos')), archivedToggle()),
           store.projects.length
             ? h('table', {},
-                h('tr', {}, h('th', {}, 'Projecto'), h('th', {}, 'Tasks'), h('th', {}, 'Agentes'), h('th', {}, 'Repo')),
+                h('tr', {}, h('th', {}, tr('Project', 'Projecto')), h('th', {}, 'Tasks'), h('th', {}, tr('Agents', 'Agentes')), h('th', {}, tr('Repository', 'Repo'))),
                 visibleProjects().map((p) =>
                   h('tr', { class: `click${p.archived ? ' archived' : ''}`, onclick: () => (location.hash = `#/p/${enc(p.id)}`) },
-                    h('td', {}, p.name, p.archived ? h('span', { class: 'pill', style: 'margin-left:8px' }, 'arquivado') : null),
+                    h('td', {}, p.name, p.archived ? h('span', { class: 'pill', style: 'margin-left:8px' }, tr('archived', 'arquivado')) : null),
                     h('td', {}, String(p.taskCount)),
                     h('td', {}, p.running.length ? String(p.running.length) : ''),
                     h('td', {}, h('code', {}, p.repoPath)),
                   ),
                 ),
               )
-            : h('div', { class: 'empty' }, 'Ainda não há projectos. Use o + na barra lateral para adicionar uma pasta de ', store.meta.settings.devRoot, '.'),
+            : h('div', { class: 'empty' }, tr(`No projects yet. Use the + in the sidebar to add a folder from ${devRoot}.`, `Ainda não há projectos. Use o + na barra lateral para adicionar uma pasta de ${devRoot}.`)),
         ),
       ),
     );
@@ -295,34 +356,41 @@ function usageTodayCard() {
     );
   });
   return h('section', { class: 'card' },
-    h('h2', {}, 'Uso hoje'),
-    h('table', {}, h('tr', {}, h('th', {}, 'Perfil'), h('th', {}, 'Tokens novos'), h('th', {}, 'Lidos da cache'), h('th', {}, 'Conversas')), rows),
-    h('p', { class: 'note' }, 'Só das sessões lançadas pela app (Claude Code). "Novos" = entrada sem cache + escrita na cache + saída, o que mais pesa no plano; os lidos da cache contam muito menos.'),
+    h('h2', {}, tr('Usage today', 'Uso hoje')),
+    h('table', {}, h('tr', {}, h('th', {}, tr('Profile', 'Perfil')), h('th', {}, tr('New tokens', 'Tokens novos')), h('th', {}, tr('Cache reads', 'Lidos da cache')), h('th', {}, tr('Conversations', 'Conversas'))), rows),
+    h('p', { class: 'note' },
+      tr(
+        'Only sessions launched by the application (Claude Code). "New" = uncached input + cache writes + output, which weighs most on the plan; cache reads count much less.',
+        'Só das sessões lançadas pela app (Claude Code). "Novos" = entrada sem cache + escrita na cache + saída, o que mais pesa no plano; os lidos da cache contam muito menos.',
+      ),
+    ),
   );
 }
 
 // ------------------------------------------------------------------ projecto
+
+const sessionLabel = (s) => s.title.replace(/^[^·]+· /, '');
 
 function projectAgentsCard(projectId) {
   const card = h('section', { class: 'card' });
   const draw = () => {
     const list = store.sessions.filter((s) => s.projectId === projectId && s.status === 'running');
     card.replaceChildren(
-      h('h2', {}, `Agentes neste projecto (${list.length})`),
+      h('h2', {}, tr(`Agents in this project (${list.length})`, `Agentes neste projecto (${list.length})`)),
       list.length
         ? h('div', { class: 'mini-list' },
             list.map((s) =>
               h('div', { class: 'mini' },
                 h('div', { class: 'grow' },
-                  h('div', {}, s.title.replace(/^[^·]+· /, '')),
-                  h('div', { class: 'note' }, [s.isolation === 'worktree' ? `cópia ${s.worktree?.branch}` : 'repo principal', modeLabel(s.mode)].join(' · ')),
+                  h('div', {}, sessionLabel(s)),
+                  h('div', { class: 'note' }, [s.isolation === 'worktree' ? tr(`copy ${s.worktree?.branch}`, `cópia ${s.worktree?.branch}`) : tr('main repository', 'repo principal'), modeLabel(s.mode)].join(' · ')),
                 ),
                 statePill(s),
-                s.mode === 'browser' ? h('button', { class: 'small', onclick: () => (location.hash = `#/s/${s.id}`) }, 'Abrir') : null,
+                s.mode === 'browser' ? h('button', { class: 'small', onclick: () => (location.hash = `#/s/${s.id}`) }, tr('Open', 'Abrir')) : null,
               ),
             ),
           )
-        : h('div', { class: 'note' }, 'Nenhum agente a trabalhar neste projecto.'),
+        : h('div', { class: 'note' }, tr('No agents working in this project.', 'Nenhum agente a trabalhar neste projecto.')),
     );
   };
   draw();
@@ -344,21 +412,23 @@ function taskTable(p) {
       taskPages.set(p.id, n);
       draw();
     };
+    const from = first + 1;
+    const to = first + shown.length;
     card.replaceChildren(
       h('table', {},
-        h('tr', {}, h('th', {}, 'ID'), h('th', {}, 'Task'), h('th', {}, 'Estado'), h('th', {}, 'Prioridade'), h('th', {}, '')),
+        h('tr', {}, h('th', {}, 'ID'), h('th', {}, 'Task'), h('th', {}, tr('Status', 'Estado')), h('th', {}, tr('Priority', 'Prioridade')), h('th', {}, '')),
         shown.map((t) =>
           h('tr', { class: 'click', onclick: () => (location.hash = `#/p/${enc(p.id)}/t/${enc(t.file)}`) },
             h('td', {}, t.id), h('td', {}, t.title), h('td', {}, taskPill(t.status)), h('td', {}, t.priority),
-            h('td', { class: 'actions' }, h('span', { class: 'note' }, t.status === 'por-detalhar' ? 'abrir para detalhar →' : 'abrir para lançar →')),
+            h('td', { class: 'actions' }, h('span', { class: 'note' }, t.status === 'por-detalhar' ? tr('open to detail →', 'abrir para detalhar →') : tr('open to launch →', 'abrir para lançar →'))),
           ),
         ),
       ),
       pages > 1
         ? h('div', { class: 'pager' },
-            h('button', { class: 'small', disabled: page === 1, onclick: () => go(page - 1) }, '‹ Anterior'),
-            h('span', { class: 'note' }, `Página ${page} de ${pages} · ${first + 1}–${first + shown.length} de ${p.tasks.length}`),
-            h('button', { class: 'small', disabled: page === pages, onclick: () => go(page + 1) }, 'Seguinte ›'),
+            h('button', { class: 'small', disabled: page === 1, onclick: () => go(page - 1) }, tr('‹ Previous', '‹ Anterior')),
+            h('span', { class: 'note' }, tr(`Page ${page} of ${pages} · ${from}–${to} of ${p.tasks.length}`, `Página ${page} de ${pages} · ${from}–${to} de ${p.tasks.length}`)),
+            h('button', { class: 'small', disabled: page === pages, onclick: () => go(page + 1) }, tr('Next ›', 'Seguinte ›')),
           )
         : null,
     );
@@ -371,47 +441,54 @@ async function viewProject(main, id, tab) {
   const p = await api('GET', `/api/projects/${enc(id)}`);
   const tabs = [
     ['tasks', `Tasks (${p.tasks.length})`],
-    ['contexto', 'Contexto'],
+    ['context', tr('Context', 'Contexto')],
     ['roadmap', 'Roadmap'],
-    ['sessoes', 'Sessões'],
+    ['sessions', tr('Sessions', 'Sessões')],
   ];
   let body;
-  if (tab === 'contexto') body = p.context ? h('div', { class: 'md card', html: md(p.context) }) : h('div', { class: 'empty' }, 'Este repo ainda não tem CONTEXT.md.');
-  else if (tab === 'roadmap') body = p.roadmap ? h('div', { class: 'md card', html: md(p.roadmap) }) : h('div', { class: 'empty' }, 'Este repo ainda não tem ROADMAP.md.');
-  else if (tab === 'sessoes') {
+  if (tab === 'context') body = p.context ? h('div', { class: 'md card', html: md(p.context) }) : h('div', { class: 'empty' }, tr('This repository has no CONTEXT.md yet.', 'Este repo ainda não tem CONTEXT.md.'));
+  else if (tab === 'roadmap') body = p.roadmap ? h('div', { class: 'md card', html: md(p.roadmap) }) : h('div', { class: 'empty' }, tr('This repository has no ROADMAP.md yet.', 'Este repo ainda não tem ROADMAP.md.'));
+  else if (tab === 'sessions') {
     const list = store.sessions.filter((s) => s.projectId === id);
-    body = list.length ? h('div', { class: 'card' }, sessionTable(list)) : h('div', { class: 'empty' }, 'Ainda não houve sessões neste projecto.');
+    body = list.length ? h('div', { class: 'card' }, sessionTable(list)) : h('div', { class: 'empty' }, tr('There have been no sessions in this project yet.', 'Ainda não houve sessões neste projecto.'));
   } else {
+    const folder = h('code', {}, `${p.docsDir ? `${p.docsDir.replace(/\//g, '\\')}\\` : ''}tasks\\`);
     body = p.tasks.length
       ? taskTable(p)
-      : h('div', { class: 'empty' }, 'Sem tasks pendentes em ', h('code', {}, `${p.docsDir ? `${p.docsDir.replace(/\//g, '\\')}\\` : ''}tasks\\`), '. Use "Novo agente" à direita para uma sessão sem task.');
+      : h('div', { class: 'empty' },
+          tr('No pending tasks in ', 'Sem tasks pendentes em '), folder,
+          tr('. Use "New agent" on the right for a session without a task.', '. Use "Novo agente" à direita para uma sessão sem task.'),
+        );
   }
 
+  const changes = p.git.changes;
   const gitLine = p.git.isRepo
-    ? `branch ${p.git.branch}${p.git.changes ? ` · ${p.git.changes} alteração(ões) por commitar` : ' · sem alterações por commitar'}`
-    : 'não é um repositório git';
+    ? `branch ${p.git.branch} · ${changes ? tr(`${changes} uncommitted change(s)`, `${changes} alteração(ões) por commitar`) : tr('no uncommitted changes', 'sem alterações por commitar')}`
+    : tr('not a git repository', 'não é um repositório git');
   const agents = projectAgentsCard(id);
   onRefresh = agents.draw;
 
   main.replaceChildren(
     h('div', { class: 'page-head' },
       h('div', { class: 'grow' },
-        h('h1', {}, p.name, p.archived ? h('span', { class: 'pill', style: 'margin-left:10px;vertical-align:middle' }, 'arquivado') : null),
+        h('h1', {}, p.name, p.archived ? h('span', { class: 'pill', style: 'margin-left:10px;vertical-align:middle' }, tr('archived', 'arquivado')) : null),
         h('div', { class: 'sub' }, h('code', {}, p.repoPath), ' · ', gitLine),
       ),
       h('button', {
-        title: p.archived ? 'Volta a aparecer na barra lateral e no Início' : 'Sai da barra lateral e do Início; continua registado e pode ser reposto',
+        title: p.archived
+          ? tr('Shows it again in the sidebar and on the home page', 'Volta a aparecer na barra lateral e no Início')
+          : tr('Hides it from the sidebar and the home page; it stays registered and can be restored', 'Sai da barra lateral e do Início; continua registado e pode ser reposto'),
         onclick: async () => {
           try {
             await api('PUT', `/api/projects/${enc(id)}`, { archived: !p.archived });
             await refreshLists();
-            toast(p.archived ? 'Projecto reposto.' : 'Projecto arquivado. Está em "Mostrar arquivados".');
+            toast(p.archived ? tr('Project restored.', 'Projecto reposto.') : tr('Project archived. It is under "Show archived".', 'Projecto arquivado. Está em "Mostrar arquivados".'));
             render();
           } catch (e) {
             toast(e.message, true);
           }
         },
-      }, p.archived ? 'Desarquivar' : 'Arquivar'),
+      }, p.archived ? tr('Unarchive', 'Desarquivar') : tr('Archive', 'Arquivar')),
     ),
     h('div', { class: 'grid-2' },
       h('div', {},
@@ -453,7 +530,7 @@ function launchForm(project, task) {
   const pick = (want, list, fallback) => (list.some((x) => x.id === want) ? want : fallback);
   const agentId = pick(saved?.agent ?? project.defaultAgent, agents, agents.find((a) => a.installed)?.id ?? agents[0]?.id);
 
-  const agentSel = h('select', {}, agents.map((a) => h('option', { value: a.id, selected: a.id === agentId }, a.label + (a.installed ? '' : ' (não instalado)'))));
+  const agentSel = h('select', {}, agents.map((a) => h('option', { value: a.id, selected: a.id === agentId }, a.label + (a.installed ? '' : tr(' (not installed)', ' (não instalado)')))));
   const profileSel = h('select', {});
   const modelSel = h('select', {});
   const effortSel = h('select', {});
@@ -462,6 +539,7 @@ function launchForm(project, task) {
   let modelsInfo = null; // o que /api/models devolveu para o agente e perfil escolhidos
   let wantModel = '';
   let wantEffort = '';
+  const byDefault = tr('Default', 'Por omissão');
 
   const modelOpt = (value) => modelsInfo?.models.find((m) => m.value === value) ?? null;
   /** Opção do modelo que "por omissão" usa (pode não estar na lista, se for um nome completo). */
@@ -474,15 +552,24 @@ function launchForm(project, task) {
     const def = modelSel.value ? chosen?.defaultEffort : (modelsInfo?.defaultEffort ?? chosen?.defaultEffort);
     const keep = effortSel.value || wantEffort;
     effortSel.replaceChildren(
-      h('option', { value: '', title: def ? `vem de: ${def.from}` : '' }, def ? `Por omissão (${def.value})` : 'Por omissão'),
+      h('option', { value: '', title: def ? tr(`from: ${def.from}`, `vem de: ${def.from}`) : '' }, def ? `${byDefault} (${def.value})` : byDefault),
       ...efforts.map((e) => h('option', { value: e, selected: e === keep }, e)),
     );
     effortSel.disabled = !efforts.length;
     const dm = modelsInfo?.defaultModel;
     const parts = [];
-    if (!modelSel.value) parts.push(dm ? `modelo ${dm.label} (${dm.from})` : modelsInfo?.source === 'catalog' ? 'modelo: o que o Claude Code escolher para esta conta' : null);
+    if (!modelSel.value) {
+      parts.push(
+        dm
+          ? tr(`model ${dm.label} (${dm.from})`, `modelo ${dm.label} (${dm.from})`)
+          : modelsInfo?.source === 'catalog'
+            ? tr('model: the one Claude Code selects for this account', 'modelo: o que o Claude Code escolher para esta conta')
+            : null,
+      );
+    }
     if (!effortSel.value && def) parts.push(`effort ${def.value} (${def.from})`);
-    defaultsNote.textContent = parts.filter(Boolean).length ? `Por omissão: ${parts.filter(Boolean).join(' · ')}` : '';
+    const shown = parts.filter(Boolean);
+    defaultsNote.textContent = shown.length ? `${byDefault}: ${shown.join(' · ')}` : '';
   }
 
   async function fillModels() {
@@ -498,10 +585,10 @@ function launchForm(project, task) {
       const older = list.filter((m) => m.older);
       const extra = keep && !list.some((m) => m.value === keep) ? [h('option', { value: keep, selected: true }, keep)] : [];
       modelSel.replaceChildren(
-        h('option', { value: '' }, dm ? `Por omissão (${dm.label})` : 'Por omissão'),
+        h('option', { value: '' }, dm ? `${byDefault} (${dm.label})` : byDefault),
         ...main.map(opt),
         ...extra,
-        older.length ? h('optgroup', { label: 'Modelos anteriores' }, older.map(opt)) : '',
+        older.length ? h('optgroup', { label: tr('Earlier models', 'Modelos anteriores') }, older.map(opt)) : '',
       );
       fillEfforts();
     };
@@ -529,8 +616,8 @@ function launchForm(project, task) {
     effortSel.value = '';
     void fillModels();
     const msgs = [];
-    if (!a.installed) msgs.push(h('div', { class: 'warn-box' }, `O ${a.label} não está instalado neste PC.`));
-    if (!a.profiles.length) msgs.push(h('div', { class: 'warn-box' }, 'Este agente não tem perfis. Crie um em Agentes e perfis.'));
+    if (!a.installed) msgs.push(h('div', { class: 'warn-box' }, tr(`${a.label} is not installed on this computer.`, `O ${a.label} não está instalado neste PC.`)));
+    if (!a.profiles.length) msgs.push(h('div', { class: 'warn-box' }, tr('This agent has no profiles. Create one in Agents and profiles.', 'Este agente não tem perfis. Crie um em Agentes e perfis.')));
     status.replaceChildren(...msgs);
     updateButtons();
   }
@@ -540,7 +627,7 @@ function launchForm(project, task) {
   const wantCats = new Set(saved?.categories ?? project.defaultCategories);
   const catBoxes = cats.map((c) => h('input', { type: 'checkbox', value: c, checked: wantCats.has(c) }));
   const catBlock = cats.length
-    ? h('div', { class: 'field' }, h('span', { class: 'note' }, 'Instruções (o core vai sempre)'), h('div', { class: 'checks' }, cats.map((c, i) => h('label', {}, catBoxes[i], c))))
+    ? h('div', { class: 'field' }, h('span', { class: 'note' }, tr('Instructions (core is always included)', 'Instruções (o core vai sempre)')), h('div', { class: 'checks' }, cats.map((c, i) => h('label', {}, catBoxes[i], c))))
     : null;
 
   const radio = (name, value, checked, disabled, label, hint) =>
@@ -549,19 +636,31 @@ function launchForm(project, task) {
       h('span', {}, label, hint ? h('small', {}, ' ', hint) : null),
     );
 
-  const uid = `${project.id}-${task ? task.file : 'livre'}`;
+  const uid = `${project.id}-${task ? task.file : 'free'}`;
   const mode = saved?.mode ?? store.meta.settings.defaultMode;
   const modeRadios = h('div', { class: 'radios' },
-    radio(`mode-${uid}`, 'browser', mode === 'browser', false, 'Terminal no browser'),
-    radio(`mode-${uid}`, 'external', mode === 'external', false, 'Janela externa', '(consola do Windows)'),
+    radio(`mode-${uid}`, 'browser', mode === 'browser', false, tr('Terminal in the browser', 'Terminal no browser')),
+    radio(`mode-${uid}`, 'external', mode === 'external', false, tr('External window', 'Janela externa'), tr('(Windows console)', '(consola do Windows)')),
   );
 
   const canWorktree = project.git?.isRepo;
-  const iso = 'repo';
   const branchName = project.git?.branch;
+  const sharedWith = mainBusy ? sessionLabel(mainBusy) : null;
+  const repoHint = branchName
+    ? sharedWith
+      ? tr(`(branch ${branchName}, shared with: ${sharedWith})`, `(branch ${branchName}, partilhado com: ${sharedWith})`)
+      : `(branch ${branchName})`
+    : sharedWith
+      ? tr(`(shared with: ${sharedWith})`, `(partilhado com: ${sharedWith})`)
+      : null;
+  const baseName = branchName || tr('current branch', 'branch actual');
   const isoRadios = h('div', { class: 'radios' },
-    radio(`iso-${uid}`, 'repo', true, false, 'Repo principal', branchName ? `(branch ${branchName}${mainBusy ? `, partilhado com: ${mainBusy.title.replace(/^[^·]+· /, '')}` : ''})` : mainBusy ? `(partilhado com: ${mainBusy.title.replace(/^[^·]+· /, '')})` : null),
-    radio(`iso-${uid}`, 'worktree', iso === 'worktree', !canWorktree, 'Cópia isolada', canWorktree ? `(opcional: pasta e branch próprios orch/…, a partir do ${branchName || 'branch actual'}; integra-se no fim)` : '(o projecto não usa git)'),
+    radio(`iso-${uid}`, 'repo', true, false, tr('Main repository', 'Repo principal'), repoHint),
+    radio(`iso-${uid}`, 'worktree', false, !canWorktree, tr('Isolated copy', 'Cópia isolada'),
+      canWorktree
+        ? tr(`(optional: own folder and branch orch/…, from ${baseName}; integrated at the end)`, `(opcional: pasta e branch próprios orch/…, a partir do ${baseName}; integra-se no fim)`)
+        : tr('(the project does not use git)', '(o projecto não usa git)'),
+    ),
   );
 
   // Sem task: sessão livre ou organizar o projecto (este é sempre no repo principal).
@@ -570,8 +669,8 @@ function launchForm(project, task) {
   const kindRadios = task
     ? null
     : h('div', { class: 'radios' },
-        radio(`kind-${uid}`, 'free', !suggestOrganize, false, 'Sessão livre', '(fica à espera das tuas instruções)'),
-        radio(`kind-${uid}`, 'organize', suggestOrganize, false, 'Organizar o projecto', '(propõe CONTEXT.md, tasks e limpeza; só mexe depois de aprovares)'),
+        radio(`kind-${uid}`, 'free', !suggestOrganize, false, tr('Free session', 'Sessão livre'), tr('(waits for your instructions)', '(fica à espera das tuas instruções)')),
+        radio(`kind-${uid}`, 'organize', suggestOrganize, false, tr('Organise the project', 'Organizar o projecto'), tr('(proposes CONTEXT.md, tasks and clean-up; changes nothing before your approval)', '(propõe CONTEXT.md, tasks e limpeza; só mexe depois de aprovares)')),
       );
   const currentKind = () => (task ? (detail ? 'detail' : 'task') : kindRadios.querySelector('input:checked').value);
 
@@ -588,9 +687,10 @@ function launchForm(project, task) {
     isolation: isoRadios.querySelector('input:checked')?.value ?? 'repo',
   });
 
-  const startLabel = () => ({ task: 'Iniciar task', detail: 'Detalhar', organize: 'Organizar', free: 'Iniciar sessão' })[currentKind()];
+  const startLabel = () =>
+    ({ task: tr('Start task', 'Iniciar task'), detail: tr('Detail', 'Detalhar'), organize: tr('Organise', 'Organizar'), free: tr('Start session', 'Iniciar sessão') })[currentKind()];
   const startBtn = h('button', { type: 'button', class: 'primary', onclick: () => start(collect()) }, startLabel());
-  const previewBtn = h('button', { type: 'button', onclick: () => preview(collect()) }, 'Pré-visualizar');
+  const previewBtn = h('button', { type: 'button', onclick: () => preview(collect()) }, tr('Preview', 'Pré-visualizar'));
 
   function updateButtons() {
     const a = agents.find((x) => x.id === agentSel.value);
@@ -612,7 +712,7 @@ function launchForm(project, task) {
       await refreshLists();
       if (rec.mode === 'browser') location.hash = `#/s/${rec.id}`;
       else {
-        toast('Agente aberto numa janela externa.');
+        toast(tr('Agent opened in an external window.', 'Agente aberto numa janela externa.'));
         render();
       }
     } catch (e) {
@@ -633,25 +733,44 @@ function launchForm(project, task) {
   fillAgent(true);
 
   return h('div', {},
-    h('h2', {}, detail ? 'Detalhar esta task' : task ? 'Lançar agente nesta task' : 'Novo agente (sem task)'),
+    h('h2', {}, detail ? tr('Detail this task', 'Detalhar esta task') : task ? tr('Launch an agent on this task', 'Lançar agente nesta task') : tr('New agent (without a task)', 'Novo agente (sem task)')),
     detail
-      ? h('p', { class: 'note', style: 'margin-top:-4px' }, 'Esta task está "por-detalhar". Um agente explora o código e preenche o template (sem alterar código). Quando aprovares, passa a "pronta" e já pode ser executada.')
+      ? h('p', { class: 'note', style: 'margin-top:-4px' },
+          tr(
+            'This task is "por-detalhar". An agent explores the code and fills in the template (without changing code). Once you approve, it becomes "pronta" and can be executed.',
+            'Esta task está "por-detalhar". Um agente explora o código e preenche o template (sem alterar código). Quando aprovares, passa a "pronta" e já pode ser executada.',
+          ),
+        )
       : null,
-    suggestOrganize ? h('div', { class: 'warn-box', style: 'margin-bottom:12px' }, 'Este repo ainda não tem CONTEXT.md. O primeiro passo é "Organizar o projecto": o agente propõe o CONTEXT.md, o ROADMAP.md e as tasks no formato do Orchestrator, e só mexe depois de aprovares.') : null,
-    kindRadios ? h('div', { class: 'field' }, h('span', { class: 'note' }, 'O que faz'), kindRadios) : null,
-    task && task.status === 'bloqueada' ? h('div', { class: 'warn-box', style: 'margin-bottom:12px' }, 'Atenção: esta task está marcada como bloqueada.') : null,
-    mainBusy ? h('p', { class: 'note' }, `Já há um agente no repo principal (${mainBusy.title.replace(/^[^·]+· /, '')}). Este fica na mesma pasta e branch: os dois vêem as alterações um do outro. O novo agente é avisado disso.`) : null,
+    suggestOrganize
+      ? h('div', { class: 'warn-box', style: 'margin-bottom:12px' },
+          tr(
+            'This repository has no CONTEXT.md yet. The first step is "Organise the project": the agent proposes the CONTEXT.md, the ROADMAP.md and the tasks in the Orchestrator format, and changes nothing before your approval.',
+            'Este repo ainda não tem CONTEXT.md. O primeiro passo é "Organizar o projecto": o agente propõe o CONTEXT.md, o ROADMAP.md e as tasks no formato do Orchestrator, e só mexe depois de aprovares.',
+          ),
+        )
+      : null,
+    kindRadios ? h('div', { class: 'field' }, h('span', { class: 'note' }, tr('What it does', 'O que faz')), kindRadios) : null,
+    task && task.status === 'bloqueada' ? h('div', { class: 'warn-box', style: 'margin-bottom:12px' }, tr('Warning: this task is marked as blocked.', 'Atenção: esta task está marcada como bloqueada.')) : null,
+    mainBusy
+      ? h('p', { class: 'note' },
+          tr(
+            `An agent is already in the main repository (${sharedWith}). This one goes to the same folder and branch: both see each other's changes. The new agent is told about it.`,
+            `Já há um agente no repo principal (${sharedWith}). Este fica na mesma pasta e branch: os dois vêem as alterações um do outro. O novo agente é avisado disso.`,
+          ),
+        )
+      : null,
     status,
-    h('label', { class: 'field' }, h('span', {}, 'Agente'), agentSel),
-    h('label', { class: 'field' }, h('span', {}, 'Perfil (conta)'), profileSel),
+    h('label', { class: 'field' }, h('span', {}, tr('Agent', 'Agente')), agentSel),
+    h('label', { class: 'field' }, h('span', {}, tr('Profile (account)', 'Perfil (conta)')), profileSel),
     h('div', { class: 'row-2' },
-      h('label', { class: 'field' }, h('span', {}, 'Modelo'), modelSel),
+      h('label', { class: 'field' }, h('span', {}, tr('Model', 'Modelo')), modelSel),
       h('label', { class: 'field' }, h('span', {}, 'Effort'), effortSel),
     ),
     defaultsNote,
     catBlock,
-    h('div', { class: 'field' }, h('span', { class: 'note' }, 'Pasta'), isoRadios),
-    h('div', { class: 'field' }, h('span', { class: 'note' }, 'Onde abrir'), modeRadios),
+    h('div', { class: 'field' }, h('span', { class: 'note' }, tr('Folder', 'Pasta')), isoRadios),
+    h('div', { class: 'field' }, h('span', { class: 'note' }, tr('Where to open', 'Onde abrir')), modeRadios),
     h('div', { class: 'row', style: 'margin-top:14px' }, startBtn, previewBtn),
   );
 }
@@ -660,22 +779,32 @@ async function preview(input) {
   try {
     const r = await api('POST', '/api/preview', input);
     const env = Object.entries(r.env).map(([k, v]) => `${k}=${v}`).join('\n');
+    const where =
+      `${modeLabel(r.mode)}\n${tr('folder', 'pasta')}: ${r.cwd}` +
+      (r.worktree
+        ? tr(
+            `\nisolated copy on branch ${r.worktree.branch} (created on start, from the current branch)`,
+            `\ncópia isolada no branch ${r.worktree.branch} (criada ao iniciar, a partir do branch actual)`,
+          )
+        : '');
     openDialog(
-      h('h2', {}, 'Pré-visualização'),
-      h('p', { class: 'note' }, 'Isto é o que vai ser lançado. Nada foi criado ainda.'),
-      h('h3', {}, 'Onde'),
-      h('pre', { class: 'box' },
-        `${modeLabel(r.mode)}\npasta: ${r.cwd}` + (r.worktree ? `\ncópia isolada no branch ${r.worktree.branch} (criada ao iniciar, a partir do branch actual)` : ''),
-      ),
-      h('h3', {}, 'Comando'),
+      h('h2', {}, tr('Preview', 'Pré-visualização')),
+      h('p', { class: 'note' }, tr('This is what will be launched. Nothing has been created yet.', 'Isto é o que vai ser lançado. Nada foi criado ainda.')),
+      h('h3', {}, tr('Where', 'Onde')),
+      h('pre', { class: 'box' }, where),
+      h('h3', {}, tr('Command', 'Comando')),
       h('pre', { class: 'box' }, r.command),
-      env ? [h('h3', {}, 'Variáveis de ambiente do perfil'), h('pre', { class: 'box' }, env)] : null,
-      h('h3', {}, 'Primeira mensagem'),
+      env ? [h('h3', {}, tr('Profile environment variables', 'Variáveis de ambiente do perfil')), h('pre', { class: 'box' }, env)] : null,
+      h('h3', {}, tr('First message', 'Primeira mensagem')),
       h('pre', { class: 'box' }, r.firstMessage),
-      h('h3', {}, `Instruções (${r.systemPromptParts.join(' + ') || 'nenhuma'})`),
-      h('p', { class: 'note' }, r.instructionsInFile ? 'Vão num ficheiro que a primeira mensagem manda ler.' : 'Vão como system prompt (--append-system-prompt).'),
-      h('pre', { class: 'box' }, r.systemPrompt || '(vazio)'),
-      h('div', { class: 'dialog-actions' }, h('button', { onclick: closeDialog }, 'Fechar')),
+      h('h3', {}, tr(`Instructions (${r.systemPromptParts.join(' + ') || 'none'})`, `Instruções (${r.systemPromptParts.join(' + ') || 'nenhuma'})`)),
+      h('p', { class: 'note' },
+        r.instructionsInFile
+          ? tr('They go in a file that the first message asks the agent to read.', 'Vão num ficheiro que a primeira mensagem manda ler.')
+          : tr('They go as the system prompt (--append-system-prompt).', 'Vão como system prompt (--append-system-prompt).'),
+      ),
+      h('pre', { class: 'box' }, r.systemPrompt || tr('(empty)', '(vazio)')),
+      h('div', { class: 'dialog-actions' }, h('button', { onclick: closeDialog }, tr('Close', 'Fechar'))),
     );
   } catch (e) {
     toast(e.message, true);
@@ -689,34 +818,39 @@ function sessionActions(s, compact = false) {
   const agent = store.meta.agents.find((a) => a.id === s.agent);
   const stop = (e) => e.stopPropagation();
   if (s.status === 'running') {
-    if (s.mode === 'browser') btns.push(h('button', { class: 'small', onclick: (e) => { stop(e); location.hash = `#/s/${s.id}`; } }, 'Abrir'));
-    btns.push(h('button', { class: 'small danger', onclick: (e) => { stop(e); stopSession(s); } }, 'Terminar'));
+    if (s.mode === 'browser') btns.push(h('button', { class: 'small', 'data-action': 'open', onclick: (e) => { stop(e); location.hash = `#/s/${s.id}`; } }, tr('Open', 'Abrir')));
+    btns.push(h('button', { class: 'small danger', onclick: (e) => { stop(e); stopSession(s); } }, tr('Stop', 'Terminar')));
   } else {
-    if (s.mode === 'browser' && !compact) btns.push(h('button', { class: 'small', onclick: (e) => { stop(e); location.hash = `#/s/${s.id}`; } }, 'Ver log'));
+    if (s.mode === 'browser' && !compact) btns.push(h('button', { class: 'small', onclick: (e) => { stop(e); location.hash = `#/s/${s.id}`; } }, tr('View log', 'Ver log')));
     if (s.kind !== 'login' && agent?.installed && !s.worktreeRemoved) {
-      btns.push(h('button', { class: 'small', onclick: (e) => { stop(e); resumeSession(s, 'browser'); } }, 'Retomar'));
-      if (!compact) btns.push(h('button', { class: 'small', onclick: (e) => { stop(e); resumeSession(s, 'external'); } }, 'Retomar fora'));
+      btns.push(h('button', { class: 'small', onclick: (e) => { stop(e); resumeSession(s, 'browser'); } }, tr('Resume', 'Retomar')));
+      if (!compact) btns.push(h('button', { class: 'small', onclick: (e) => { stop(e); resumeSession(s, 'external'); } }, tr('Resume outside', 'Retomar fora')));
     }
   }
   if (s.worktree && !s.worktreeRemoved && s.status !== 'running') {
-    btns.push(h('button', { class: 'small primary', onclick: (e) => { stop(e); integrateDialog(s); } }, s.mergedAt ? 'Cópia…' : 'Integrar…'));
+    btns.push(h('button', { class: 'small primary', onclick: (e) => { stop(e); integrateDialog(s); } }, s.mergedAt ? tr('Copy…', 'Cópia…') : tr('Integrate…', 'Integrar…')));
   }
   return btns;
 }
 
 function whereLabel(s) {
   if (s.kind === 'login') return 'login';
-  if (!s.worktree) return s.branch ? `repo principal · ${s.branch}` : 'repo principal';
-  if (s.worktreeRemoved) return `cópia ${s.worktree.branch} (apagada${s.mergedAt ? ', integrada' : ''})`;
-  return `cópia ${s.worktree.branch}${s.mergedAt ? ' (integrada)' : ''}`;
+  const main = tr('main repository', 'repo principal');
+  if (!s.worktree) return s.branch ? `${main} · ${s.branch}` : main;
+  const b = s.worktree.branch;
+  if (s.worktreeRemoved) {
+    return s.mergedAt ? tr(`copy ${b} (deleted, integrated)`, `cópia ${b} (apagada, integrada)`) : tr(`copy ${b} (deleted)`, `cópia ${b} (apagada)`);
+  }
+  return s.mergedAt ? tr(`copy ${b} (integrated)`, `cópia ${b} (integrada)`) : tr(`copy ${b}`, `cópia ${b}`);
 }
 
 // ------------------------------------------------------------------ tokens
 
 function fmtTok(n) {
   if (n < 1000) return String(n);
-  if (n < 1e6) return `${(n / 1e3).toFixed(n < 1e4 ? 1 : 0).replace('.', ',')} k`;
-  return `${(n / 1e6).toFixed(1).replace('.', ',')} M`;
+  const sep = LANG === 'pt' ? ',' : '.';
+  if (n < 1e6) return `${(n / 1e3).toFixed(n < 1e4 ? 1 : 0).replace('.', sep)} k`;
+  return `${(n / 1e6).toFixed(1).replace('.', sep)} M`;
 }
 
 /** "Novos" = entrada que não veio da cache + escrita na cache + saída: é o que mais pesa no plano. */
@@ -724,13 +858,13 @@ const freshTokens = (u) => u.input + u.cacheWrite + u.output;
 
 function usageTitle(u) {
   return [
-    `Entrada nova: ${u.input.toLocaleString('pt-PT')}`,
-    `Escrita na cache: ${u.cacheWrite.toLocaleString('pt-PT')}`,
-    `Lida da cache (mais barata): ${u.cacheRead.toLocaleString('pt-PT')}`,
-    `Saída: ${u.output.toLocaleString('pt-PT')}`,
-    `Respostas do modelo: ${u.messages}`,
-    `Contexto actual: ${u.context.toLocaleString('pt-PT')}`,
-    u.model ? `Modelo: ${u.model}` : null,
+    tr(`New input: ${fmtInt(u.input)}`, `Entrada nova: ${fmtInt(u.input)}`),
+    tr(`Cache writes: ${fmtInt(u.cacheWrite)}`, `Escrita na cache: ${fmtInt(u.cacheWrite)}`),
+    tr(`Cache reads (cheaper): ${fmtInt(u.cacheRead)}`, `Lida da cache (mais barata): ${fmtInt(u.cacheRead)}`),
+    tr(`Output: ${fmtInt(u.output)}`, `Saída: ${fmtInt(u.output)}`),
+    tr(`Model responses: ${u.messages}`, `Respostas do modelo: ${u.messages}`),
+    tr(`Current context: ${fmtInt(u.context)}`, `Contexto actual: ${fmtInt(u.context)}`),
+    u.model ? tr(`Model: ${u.model}`, `Modelo: ${u.model}`) : null,
   ].filter(Boolean).join('\n');
 }
 
@@ -756,7 +890,10 @@ function sumUsage(list) {
 
 function sessionTable(list, compact = false) {
   return h('table', {},
-    h('tr', {}, h('th', {}, 'Início'), h('th', {}, 'Sessão'), h('th', {}, 'Agente'), h('th', {}, 'Pasta'), h('th', {}, 'Tokens'), h('th', {}, 'Estado'), h('th', {}, '')),
+    h('tr', {},
+      h('th', {}, tr('Started', 'Início')), h('th', {}, tr('Session', 'Sessão')), h('th', {}, tr('Agent', 'Agente')),
+      h('th', {}, tr('Folder', 'Pasta')), h('th', {}, 'Tokens'), h('th', {}, tr('Status', 'Estado')), h('th', {}, ''),
+    ),
     list.map((s) =>
       h('tr', { class: [s.mode === 'browser' ? 'click' : '', s.activity?.state === 'needs' ? 'alert' : ''].join(' ').trim() || null, onclick: s.mode === 'browser' ? () => (location.hash = `#/s/${s.id}`) : null },
         h('td', {}, fmtDate(s.createdAt)),
@@ -775,8 +912,13 @@ function sessionTable(list, compact = false) {
 function viewSessions(main) {
   const draw = () =>
     main.replaceChildren(
-      h('div', { class: 'page-head' }, h('div', { class: 'grow' }, h('h1', {}, 'Sessões'), h('div', { class: 'sub' }, 'Todas as sessões lançadas pelo Orchestrator (guardadas em .state\\sessions).'))),
-      store.sessions.length ? h('div', { class: 'card' }, sessionTable(store.sessions)) : h('div', { class: 'empty' }, 'Ainda não há sessões.'),
+      h('div', { class: 'page-head' },
+        h('div', { class: 'grow' },
+          h('h1', {}, tr('Sessions', 'Sessões')),
+          h('div', { class: 'sub' }, tr('All sessions launched by the Orchestrator (kept in .state\\sessions).', 'Todas as sessões lançadas pelo Orchestrator (guardadas em .state\\sessions).')),
+        ),
+      ),
+      store.sessions.length ? h('div', { class: 'card' }, sessionTable(store.sessions)) : h('div', { class: 'empty' }, tr('No sessions yet.', 'Ainda não há sessões.')),
     );
   draw();
   onRefresh = draw;
@@ -785,7 +927,7 @@ function viewSessions(main) {
 async function stopSession(s) {
   try {
     await api('POST', `/api/sessions/${s.id}/stop`, {});
-    toast('Sessão terminada.');
+    toast(tr('Session stopped.', 'Sessão terminada.'));
     await refreshLists();
     onRefresh?.();
   } catch (e) {
@@ -800,7 +942,7 @@ async function resumeSession(s, mode) {
     await refreshLists();
     if (rec.mode === 'browser') location.hash = `#/s/${rec.id}`;
     else {
-      toast('Sessão retomada numa janela externa.');
+      toast(tr('Session resumed in an external window.', 'Sessão retomada numa janela externa.'));
       onRefresh?.();
     }
   } catch (e) {
@@ -832,63 +974,80 @@ async function integrateDialog(s) {
       closeDialog();
       await refreshLists();
       if (rec.mode === 'browser') location.hash = `#/s/${rec.id}`;
-      else toast('Agente de integração aberto numa janela externa.');
+      else toast(tr('Integration agent opened in an external window.', 'Agente de integração aberto numa janela externa.'));
     } catch (e) {
       toast(e.message, true);
     }
   };
   const nothing = !info.commits.length;
-  const busyMain = info.mainBusy ? `Há um agente a trabalhar no repo principal (${info.mainBusy}): o merge muda ficheiros na pasta dele.` : null;
+  const busyMain = info.mainBusy
+    ? tr(`An agent is working in the main repository (${info.mainBusy}): the merge changes files in its folder.`, `Há um agente a trabalhar no repo principal (${info.mainBusy}): o merge muda ficheiros na pasta dele.`)
+    : null;
+  const n = info.uncommitted.length;
+  const mainState = info.mainChanges
+    ? tr(`${info.mainChanges} uncommitted change(s)`, `${info.mainChanges} alteração(ões) por commitar`)
+    : tr('clean', 'limpo');
 
   openDialog(
-    h('h2', {}, `Integrar ${info.branch} → ${info.baseBranch}`),
-    h('p', { class: 'note' }, `Cópia: ${info.path}`),
-    info.merged && !nothing ? h('div', { class: 'ok-box' }, 'Este branch já está integrado no ', info.baseBranch, '. Pode apagar a cópia.') : null,
-    info.uncommitted.length
-      ? h('div', { class: 'warn-box' }, `A cópia tem ${info.uncommitted.length} alteração(ões) por commitar, que não entram na integração. Se forem para ficar, faça o commit na cópia ou retome o agente e peça-lho.`)
+    h('h2', {}, tr(`Integrate ${info.branch} → ${info.baseBranch}`, `Integrar ${info.branch} → ${info.baseBranch}`)),
+    h('p', { class: 'note' }, tr(`Copy: ${info.path}`, `Cópia: ${info.path}`)),
+    info.merged && !nothing
+      ? h('div', { class: 'ok-box' }, tr(`This branch is already integrated into ${info.baseBranch}. The copy can be deleted.`, `Este branch já está integrado no ${info.baseBranch}. Pode apagar a cópia.`))
+      : null,
+    n
+      ? h('div', { class: 'warn-box' },
+          tr(
+            `The copy has ${n} uncommitted change(s), which are not included in the integration. If they are to be kept, commit them in the copy or resume the agent and ask it to.`,
+            `A cópia tem ${n} alteração(ões) por commitar, que não entram na integração. Se forem para ficar, faça o commit na cópia ou retome o agente e peça-lho.`,
+          ),
+        )
       : null,
     busyMain ? h('div', { class: 'warn-box' }, busyMain) : null,
-    h('h3', {}, `Commits por integrar (${info.commits.length})`),
-    nothing ? h('p', { class: 'note' }, 'Nenhum: ainda não há commits neste branch.') : h('pre', { class: 'box' }, info.commits.join('\n')),
-    info.diffStat ? [h('h3', {}, 'Ficheiros alterados'), h('pre', { class: 'box' }, info.diffStat)] : null,
-    h('h3', {}, 'Repo principal'),
-    h('p', { class: 'note' }, `branch ${info.mainBranch}${info.mainChanges ? ` · ${info.mainChanges} alteração(ões) por commitar` : ' · limpo'}`),
+    h('h3', {}, tr(`Commits to integrate (${info.commits.length})`, `Commits por integrar (${info.commits.length})`)),
+    nothing ? h('p', { class: 'note' }, tr('None: there are no commits on this branch yet.', 'Nenhum: ainda não há commits neste branch.')) : h('pre', { class: 'box' }, info.commits.join('\n')),
+    info.diffStat ? [h('h3', {}, tr('Changed files', 'Ficheiros alterados')), h('pre', { class: 'box' }, info.diffStat)] : null,
+    h('h3', {}, tr('Main repository', 'Repo principal')),
+    h('p', { class: 'note' }, `branch ${info.mainBranch} · ${mainState}`),
     h('div', { class: 'dialog-actions', style: 'flex-wrap:wrap' },
       h('button', {
         class: 'primary',
         disabled: nothing || info.merged,
-        title: 'git merge --no-ff no repo principal; se houver conflitos é desfeito e nada muda',
+        title: tr('git merge --no-ff in the main repository; on conflicts it is aborted and nothing changes', 'git merge --no-ff no repo principal; se houver conflitos é desfeito e nada muda'),
         onclick: async () => {
           try {
             await api('POST', `/api/sessions/${s.id}/merge`, {});
-            await after('Integrado no repo principal.');
+            await after(tr('Integrated into the main repository.', 'Integrado no repo principal.'));
           } catch (e) {
             toast(e.message, true);
           }
         },
-      }, 'Merge directo'),
-      h('button', { disabled: nothing || info.merged, title: 'Lança um agente no repo principal que faz o merge e resolve conflitos', onclick: () => integrateAgent('browser') }, 'Integrar com agente'),
-      h('button', { disabled: nothing || info.merged, onclick: () => integrateAgent('external') }, '… com agente fora'),
-      (info.merged || nothing) && !info.uncommitted.length
+      }, tr('Direct merge', 'Merge directo')),
+      h('button', {
+        disabled: nothing || info.merged,
+        title: tr('Launches an agent in the main repository that performs the merge and resolves conflicts', 'Lança um agente no repo principal que faz o merge e resolve conflitos'),
+        onclick: () => integrateAgent('browser'),
+      }, tr('Integrate with agent', 'Integrar com agente')),
+      h('button', { disabled: nothing || info.merged, onclick: () => integrateAgent('external') }, tr('… with agent outside', '… com agente fora')),
+      (info.merged || nothing) && !n
         ? h('button', {
             onclick: async () => {
               try {
                 await api('POST', `/api/sessions/${s.id}/worktree/remove`, {});
-                await after('Cópia e branch apagados.');
+                await after(tr('Copy and branch deleted.', 'Cópia e branch apagados.'));
               } catch (e) {
                 toast(e.message, true);
               }
             },
-          }, 'Apagar cópia')
-        : confirmButton('Descartar cópia', 'Confirmar: apagar sem integrar', async () => {
+          }, tr('Delete copy', 'Apagar cópia'))
+        : confirmButton(tr('Discard copy', 'Descartar cópia'), tr('Confirm: delete without integrating', 'Confirmar: apagar sem integrar'), async () => {
             try {
               await api('POST', `/api/sessions/${s.id}/worktree/remove`, { force: true });
-              await after('Cópia e branch apagados (sem integrar).');
+              await after(tr('Copy and branch deleted (not integrated).', 'Cópia e branch apagados (sem integrar).'));
             } catch (e) {
               toast(e.message, true);
             }
           }),
-      h('button', { onclick: closeDialog }, 'Fechar'),
+      h('button', { onclick: closeDialog }, tr('Close', 'Fechar')),
     ),
   );
 }
@@ -898,18 +1057,18 @@ async function integrateDialog(s) {
 async function viewTerminal(main, id) {
   await refreshLists();
   const s = store.sessions.find((x) => x.id === id);
-  if (!s) throw new Error('Sessão não encontrada.');
+  if (!s) throw new Error(tr('Session not found.', 'Sessão não encontrada.'));
   main.className = 'terminal-mode';
 
   const statusEl = h('span', {});
   const actions = h('div', { class: 'row' });
-  const back = s.projectId ? `#/p/${enc(s.projectId)}` : '#/sessoes';
+  const back = s.projectId ? `#/p/${enc(s.projectId)}` : '#/sessions';
   const termEl = h('div', { class: 'term-wrap' });
   const msgEl = h('div', { class: 'note', style: 'color:var(--warn)' });
   const usageEl = h('span', {});
   main.replaceChildren(
     h('div', { class: 'term-head' },
-      h('a', { href: back }, '← Voltar'),
+      h('a', { href: back }, tr('← Back', '← Voltar')),
       h('div', { class: 'grow' },
         h('div', { class: 'title' }, s.title),
         h('div', { class: 'note' }, [`${s.agent} / ${s.profile}`, s.model, s.effort, whereLabel(s), fmtDate(s.createdAt)].filter(Boolean).join(' · '), usageEl),
@@ -919,21 +1078,26 @@ async function viewTerminal(main, id) {
       actions,
     ),
     termEl,
-    h('div', { class: 'term-foot' }, 'Ctrl+C com texto seleccionado copia · Ctrl+V cola · Shift+Enter nova linha · fechar o browser não pára o agente'),
+    h('div', { class: 'term-foot' },
+      tr(
+        'Ctrl+C with selected text copies · Ctrl+V pastes · Shift+Enter new line · closing the browser does not stop the agent',
+        'Ctrl+C com texto seleccionado copia · Ctrl+V cola · Shift+Enter nova linha · fechar o browser não pára o agente',
+      ),
+    ),
   );
 
   let lastKey = '';
   const drawHead = () => {
     const cur = store.sessions.find((x) => x.id === id) ?? s;
     const u = cur.usage;
-    usageEl.textContent = u ? ` · ${fmtTok(freshTokens(u))} tokens novos · contexto ${fmtTok(u.context)}` : '';
+    usageEl.textContent = u ? tr(` · ${fmtTok(freshTokens(u))} new tokens · context ${fmtTok(u.context)}`, ` · ${fmtTok(freshTokens(u))} tokens novos · contexto ${fmtTok(u.context)}`) : '';
     usageEl.title = u ? usageTitle(u) : '';
-    const key = `${cur.status}|${cur.activity?.state}|${cur.activity?.message}|${cur.mergedAt}|${cur.worktreeRemoved}`;
+    const key = `${LANG}|${cur.status}|${cur.activity?.state}|${cur.activity?.message}|${cur.mergedAt}|${cur.worktreeRemoved}`;
     if (key === lastKey) return;
     lastKey = key;
     statusEl.replaceChildren(statePill(cur));
     msgEl.textContent = cur.activity?.state === 'needs' ? cur.activity.message : '';
-    actions.replaceChildren(...sessionActions(cur, true).filter((b) => b.textContent !== 'Abrir'));
+    actions.replaceChildren(...sessionActions(cur, true).filter((b) => b.dataset.action !== 'open'));
   };
   drawHead();
   onRefresh = drawHead;
@@ -964,13 +1128,18 @@ async function viewTerminal(main, id) {
     if (msg.t === 'd') term.write(msg.d);
     else if (msg.t === 'exit') {
       ended = true;
-      if (s.mode === 'external') term.write('\x1b[90mEsta sessão corre numa janela externa: o que lá aparece não passa pelo browser.\x1b[0m\r\n');
-      else term.write(`\r\n\x1b[90m[sessão ${STATE[msg.status]?.[1] ?? 'terminada'}${msg.code !== null && msg.code !== undefined ? `, código ${msg.code}` : ''}]\x1b[0m\r\n`);
+      if (s.mode === 'external') {
+        term.write(`\x1b[90m${tr('This session runs in an external window: its output does not pass through the browser.', 'Esta sessão corre numa janela externa: o que lá aparece não passa pelo browser.')}\x1b[0m\r\n`);
+      } else {
+        const state = stateInfo(msg.status)[1];
+        const code = msg.code !== null && msg.code !== undefined ? tr(`, code ${msg.code}`, `, código ${msg.code}`) : '';
+        term.write(`\r\n\x1b[90m[${tr('session', 'sessão')} ${state}${code}]\x1b[0m\r\n`);
+      }
       refreshLists().then(drawHead);
     }
   };
   ws.onclose = (ev) => {
-    if (!ended && ev.code !== 1000) term.write('\r\n\x1b[33m[ligação ao servidor perdida — recarregue a página]\x1b[0m\r\n');
+    if (!ended && ev.code !== 1000) term.write(`\r\n\x1b[33m[${tr('connection to the server lost — reload the page', 'ligação ao servidor perdida — recarregue a página')}]\x1b[0m\r\n`);
   };
 
   term.onData((d) => !ended && send({ t: 'i', d }));
@@ -1016,14 +1185,14 @@ function profileName(agent, profile, redraw) {
   const show = () =>
     box.replaceChildren(
       h('strong', {}, profile.label),
-      ...(agent.defaultProfile === profile.id ? [h('span', { class: 'pill info' }, 'predefinido')] : []),
-      h('button', { class: 'small', title: 'Mudar o nome deste perfil', onclick: edit }, 'Mudar nome'),
+      ...(agent.defaultProfile === profile.id ? [h('span', { class: 'pill info' }, tr('default', 'predefinido'))] : []),
+      h('button', { class: 'small', title: tr('Rename this profile', 'Mudar o nome deste perfil'), onclick: edit }, tr('Rename', 'Mudar nome')),
     );
   async function save(input) {
     try {
       await api('PUT', `/api/agents/${enc(agent.id)}/profiles/${enc(profile.id)}`, { label: input.value });
       store.meta = await api('GET', '/api/state');
-      toast('Nome do perfil alterado.');
+      toast(tr('Profile renamed.', 'Nome do perfil alterado.'));
       redraw();
     } catch (e) {
       toast(e.message, true);
@@ -1035,7 +1204,7 @@ function profileName(agent, profile, redraw) {
       if (e.key === 'Enter') save(input);
       if (e.key === 'Escape') show();
     });
-    box.replaceChildren(input, h('button', { class: 'small primary', onclick: () => save(input) }, 'Guardar'), h('button', { class: 'small', onclick: show }, 'Cancelar'));
+    box.replaceChildren(input, h('button', { class: 'small primary', onclick: () => save(input) }, tr('Save', 'Guardar')), h('button', { class: 'small', onclick: show }, tr('Cancel', 'Cancelar')));
     input.focus();
     input.select();
   }
@@ -1047,47 +1216,47 @@ async function viewAgents(main) {
   if (!store.accounts) await loadAccounts();
   const draw = () => {
     const cards = store.meta.agents.map((a) => {
-      const idInput = h('input', { type: 'text', placeholder: 'id (ex.: pessoal)' });
-      const labelInput = h('input', { type: 'text', placeholder: 'Nome (ex.: Pessoal)' });
+      const idInput = h('input', { type: 'text', placeholder: tr('id (e.g. personal)', 'id (ex.: pessoal)') });
+      const labelInput = h('input', { type: 'text', placeholder: tr('Name (e.g. Personal)', 'Nome (ex.: Pessoal)') });
       return h('section', { class: 'card' },
         h('div', { class: 'page-head', style: 'margin-bottom:8px' },
-          h('div', { class: 'grow' }, h('h2', { style: 'margin:0' }, a.label), h('div', { class: 'note' }, a.installed ? h('code', {}, a.path) : 'Não instalado neste PC')),
-          h('span', { class: `pill ${a.installed ? 'ok' : 'warn'}` }, a.installed ? 'instalado' : 'não instalado'),
+          h('div', { class: 'grow' }, h('h2', { style: 'margin:0' }, a.label), h('div', { class: 'note' }, a.installed ? h('code', {}, a.path) : tr('Not installed on this computer', 'Não instalado neste PC'))),
+          h('span', { class: `pill ${a.installed ? 'ok' : 'warn'}` }, a.installed ? tr('installed', 'instalado') : tr('not installed', 'não instalado')),
         ),
         a.notes ? h('p', { class: 'note' }, a.notes) : null,
         a.profiles.length
           ? h('table', {},
-              h('tr', {}, h('th', {}, 'Perfil'), h('th', {}, 'Conta'), h('th', {}, 'Em uso'), h('th', {}, '')),
+              h('tr', {}, h('th', {}, tr('Profile', 'Perfil')), h('th', {}, tr('Account', 'Conta')), h('th', {}, tr('In use', 'Em uso')), h('th', {}, '')),
               a.profiles.map((p) => {
                 const using = store.sessions.filter((s) => s.status === 'running' && s.agent === a.id && s.profile === p.id).length;
                 return h('tr', {},
-                  h('td', {}, profileName(a, p, draw), h('div', { class: 'note' }, p.configDir ? h('code', {}, p.configDir) : 'login normal do agente (o mesmo que usas no terminal)')),
-                  h('td', {}, accountLine(a.id, p.id) ?? h('span', { class: 'note' }, a.installed ? 'este agente não diz a conta' : '—')),
-                  h('td', {}, using ? h('span', { class: 'pill info' }, `${using} sessão(ões)`) : h('span', { class: 'note' }, '—')),
+                  h('td', {}, profileName(a, p, draw), h('div', { class: 'note' }, p.configDir ? h('code', {}, p.configDir) : tr("the agent's normal login (the same one used in the terminal)", 'login normal do agente (o mesmo que usas no terminal)'))),
+                  h('td', {}, accountLine(a.id, p.id) ?? h('span', { class: 'note' }, a.installed ? tr('this agent does not report the account', 'este agente não diz a conta') : '—')),
+                  h('td', {}, using ? h('span', { class: 'pill info' }, tr(`${using} session(s)`, `${using} sessão(ões)`)) : h('span', { class: 'note' }, '—')),
                   h('td', { class: 'actions wrap' },
                     a.profiles.length > 1 && a.defaultProfile !== p.id
                       ? h('button', {
                           class: 'small',
-                          title: 'Aparece em primeiro na lista e vem já seleccionado ao lançar um agente',
+                          title: tr('Listed first and preselected when launching an agent', 'Aparece em primeiro na lista e vem já seleccionado ao lançar um agente'),
                           onclick: async () => {
                             try {
                               await api('PUT', `/api/agents/${enc(a.id)}/default-profile`, { profile: p.id });
                               store.meta = await api('GET', '/api/state');
-                              toast(`"${p.label}" é agora o perfil predefinido.`);
+                              toast(tr(`"${p.label}" is now the default profile.`, `"${p.label}" é agora o perfil predefinido.`));
                               draw();
                             } catch (e) {
                               toast(e.message, true);
                             }
                           },
-                        }, 'Tornar predefinido')
+                        }, tr('Make default', 'Tornar predefinido'))
                       : null,
-                    h('button', { class: 'small', disabled: !a.installed, onclick: () => loginProfile(a, p, 'browser') }, 'Login no browser'),
-                    h('button', { class: 'small', disabled: !a.installed, onclick: () => loginProfile(a, p, 'external') }, 'Login fora'),
+                    h('button', { class: 'small', disabled: !a.installed, onclick: () => loginProfile(a, p, 'browser') }, tr('Login in the browser', 'Login no browser')),
+                    h('button', { class: 'small', disabled: !a.installed, onclick: () => loginProfile(a, p, 'external') }, tr('Login outside', 'Login fora')),
                   ),
                 );
               }),
             )
-          : h('p', { class: 'note' }, 'Sem perfis.'),
+          : h('p', { class: 'note' }, tr('No profiles.', 'Sem perfis.')),
         a.canSeparateAccounts
           ? h('div', { class: 'row', style: 'margin-top:12px' },
               h('div', { style: 'width:160px' }, idInput),
@@ -1097,26 +1266,29 @@ async function viewAgents(main) {
                   try {
                     await api('POST', `/api/agents/${enc(a.id)}/profiles`, { id: idInput.value, label: labelInput.value });
                     store.meta = await api('GET', '/api/state');
-                    toast('Perfil criado. Faça o login nele para o usar.');
+                    toast(tr('Profile created. Log in to it before using it.', 'Perfil criado. Faça o login nele para o usar.'));
                     draw();
                   } catch (e) { toast(e.message, true); }
                 },
-              }, 'Adicionar perfil'),
-              h('span', { class: 'note' }, 'Cada perfil novo tem a sua pasta de login, separada das outras.'),
+              }, tr('Add profile', 'Adicionar perfil')),
+              h('span', { class: 'note' }, tr('Each new profile has its own login folder, separate from the others.', 'Cada perfil novo tem a sua pasta de login, separada das outras.')),
             )
-          : h('p', { class: 'note' }, 'Ainda não há forma configurada de separar contas deste agente.'),
+          : h('p', { class: 'note' }, tr('There is no configured way of separating accounts for this agent yet.', 'Ainda não há forma configurada de separar contas deste agente.')),
       );
     });
     main.replaceChildren(
       h('div', { class: 'page-head' },
-        h('div', { class: 'grow' }, h('h1', {}, 'Agentes e perfis'), h('div', { class: 'sub' }, 'Cada perfil é uma conta. A coluna "Conta" mostra com que conta cada perfil está ligado neste momento.')),
+        h('div', { class: 'grow' },
+          h('h1', {}, tr('Agents and profiles', 'Agentes e perfis')),
+          h('div', { class: 'sub' }, tr('Each profile is an account. The "Account" column shows which account each profile is currently logged in with.', 'Cada perfil é uma conta. A coluna "Conta" mostra com que conta cada perfil está ligado neste momento.')),
+        ),
         h('button', {
           onclick: async (e) => {
             e.target.disabled = true;
             await loadAccounts(true);
             draw();
           },
-        }, 'Actualizar contas'),
+        }, tr('Refresh accounts', 'Actualizar contas')),
       ),
       h('div', { class: 'stack' }, cards),
     );
@@ -1130,7 +1302,7 @@ async function loginProfile(agent, profile, mode) {
     store.accounts = null; // a conta pode mudar com o login
     await refreshLists();
     if (rec.mode === 'browser') location.hash = `#/s/${rec.id}`;
-    else toast('Terminal de login aberto numa janela externa. Depois do login, carregue em "Actualizar contas".');
+    else toast(tr('Login terminal opened in an external window. After logging in, press "Refresh accounts".', 'Terminal de login aberto numa janela externa. Depois do login, carregue em "Actualizar contas".'));
   } catch (e) {
     toast(e.message, true);
   }
@@ -1141,9 +1313,15 @@ async function loginProfile(agent, profile, mode) {
 async function addProjectDialog() {
   try {
     const candidates = await api('GET', '/api/candidates');
+    const devRoot = store.meta.settings.devRoot;
     openDialog(
-      h('h2', {}, 'Adicionar projecto'),
-      h('p', { class: 'note' }, `Pastas de ${store.meta.settings.devRoot} que ainda não estão registadas. O registo cria só projects\\<nome>\\project.json no Orchestrator; o repo não é alterado.`),
+      h('h2', {}, tr('Add project', 'Adicionar projecto')),
+      h('p', { class: 'note' },
+        tr(
+          `Folders of ${devRoot} that are not registered yet. Registering creates only projects\\<name>\\project.json in the Orchestrator; the repository is not changed.`,
+          `Pastas de ${devRoot} que ainda não estão registadas. O registo cria só projects\\<nome>\\project.json no Orchestrator; o repo não é alterado.`,
+        ),
+      ),
       candidates.length
         ? h('div', { class: 'candidate-list' },
             candidates.map((c) =>
@@ -1159,8 +1337,8 @@ async function addProjectDialog() {
               }, c),
             ),
           )
-        : h('div', { class: 'empty' }, 'Todas as pastas já estão registadas.'),
-      h('div', { class: 'dialog-actions' }, h('button', { onclick: closeDialog }, 'Fechar')),
+        : h('div', { class: 'empty' }, tr('All folders are already registered.', 'Todas as pastas já estão registadas.')),
+      h('div', { class: 'dialog-actions' }, h('button', { onclick: closeDialog }, tr('Close', 'Fechar'))),
     );
   } catch (e) {
     toast(e.message, true);
@@ -1174,15 +1352,18 @@ async function boot() {
   window.addEventListener('hashchange', render);
   try {
     store.meta = await api('GET', '/api/state');
+    LANG = store.meta.settings.language || 'en';
+    applyStaticTexts();
     await refreshLists();
   } catch (e) {
-    $('#main').replaceChildren(h('div', { class: 'err-box' }, `Não consegui falar com o servidor: ${e.message}`));
+    applyStaticTexts();
+    $('#main').replaceChildren(h('div', { class: 'err-box' }, tr(`Could not reach the server: ${e.message}`, `Não consegui falar com o servidor: ${e.message}`)));
     return;
   }
   render();
   // As contas demoram um pouco (perguntam a cada CLI): carregam em segundo plano.
   loadAccounts().then(() => {
-    if (location.hash.startsWith('#/agentes')) render();
+    if (location.hash.startsWith('#/agents')) render();
     else accountWatchers.forEach((f) => f());
   });
   // Estados e listas actualizados a cada 2 s; a vista actual decide o que redesenha (o formulário nunca).

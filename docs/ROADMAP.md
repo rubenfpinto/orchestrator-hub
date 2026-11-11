@@ -6,7 +6,7 @@ Updated: 2026-11-11. The design is described in [CONTEXT.md](CONTEXT.md).
 
 - **Version 1 is functional:** project list, tasks, assignment, launch in the browser or in an external window, resume, profiles, isolated copies, session states and token usage.
 - **Next step:** validate the "Organise the project" mode on further repositories and refine `global/modes/organize.md` with the findings.
-- **Tests:** 26 pass and 1 is skipped (`npm test`).
+- **Tests:** 27 pass and 1 is skipped (`npm test`).
 - **Start the application:** `iniciar.cmd`. Restart it after each code update.
 
 ## Phase 1 — Version 1
@@ -41,6 +41,7 @@ Goal: project list, tasks, launching an agent and showing its terminal in the br
 - [x] Isolated copies of other repositories are excluded from the list of folders to register.
 - [x] Paginated task list (`tasksPerPage` in `settings.json`).
 - [x] Local data excluded from git and created from `examples/` on first start.
+- [x] Interface and server messages in English and Portuguese, with a language selector (`language` in `settings.json`).
 
 Pending:
 

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-PT">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -12,15 +12,16 @@
   <aside id="sidebar">
     <a class="brand" href="#/"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="2.5"></circle><circle cx="8" cy="8" r="6.5"></circle></svg>Orchestrator</a>
     <nav>
-      <a href="#/" data-nav="home">Início</a>
-      <a href="#/sessoes" data-nav="sessoes">Sessões <span id="running-count" class="count" hidden></span></a>
-      <a href="#/agentes" data-nav="agentes">Agentes e perfis</a>
+      <a href="#/" data-nav="home"><span data-text="nav.home"></span></a>
+      <a href="#/sessions" data-nav="sessions"><span data-text="nav.sessions"></span> <span id="running-count" class="count" hidden></span></a>
+      <a href="#/agents" data-nav="agents"><span data-text="nav.agents"></span></a>
     </nav>
     <div class="side-head">
-      <span>Projectos</span>
-      <button id="add-project" class="icon-btn" title="Adicionar projecto">+</button>
+      <span data-text="nav.projects"></span>
+      <button id="add-project" class="icon-btn">+</button>
     </div>
     <ul id="project-list"></ul>
+    <div id="lang-switch" class="lang-switch" role="group"></div>
   </aside>
   <main id="main"></main>
   <div id="toast" role="status" hidden></div>

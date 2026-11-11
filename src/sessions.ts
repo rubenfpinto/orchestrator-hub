@@ -27,6 +27,7 @@ import { APP_DIR, LAUNCHER, paths } from './paths.ts';
 import { buildFirstMessage, buildSystemPrompt } from './prompt.ts';
 import { claudeSessionUsage, type Usage } from './usage.ts';
 import { LAUNCHABLE_BLOCKED_STATUS, readTask } from './tasks.ts';
+import { getLanguage, tr, type Language } from './i18n.ts';
 
 /** detail = detalhar uma task por-detalhar; organize = organizar o repo (Fase 2). */
 export type SessionKind = 'task' | 'free' | 'login' | 'integrate' | 'detail' | 'organize';
@@ -100,6 +101,8 @@ interface LaunchSpec {
   cwd: string;
   env: Record<string, string>;
   envRemove: string[];
+  /** Língua dos avisos que o lançador escreve no terminal. */
+  language: Language;
 }
 
 interface Live {
@@ -266,7 +269,7 @@ async function poll(): Promise<void> {
     if (pid === undefined) {
       if (age > 30000) {
         rec.status = 'failed';
-        rec.error = 'A janela externa não chegou a arrancar.';
+        rec.error = tr('The external window did not start.', 'A janela externa não chegou a arrancar.');
         rec.endedAt = new Date().toISOString();
         await save(rec);
       }
@@ -291,7 +294,7 @@ export function listSessions(): SessionView[] {
 
 function getRecord(id: string): SessionRecord {
   const rec = records.get(id);
-  if (!rec) throw new HttpError(404, `Sessão não encontrada: ${id}`);
+  if (!rec) throw new HttpError(404, tr(`Session not found: ${id}`, `Sessão não encontrada: ${id}`));
   return rec;
 }
 
@@ -355,11 +358,11 @@ interface Prepared {
 async function resolveAgent(agentId: string, profileId: string): Promise<{ agent: AgentDef; env: Record<string, string>; configDir: string | null }> {
   const agent = await getAgent(agentId);
   const profile = agent.profiles[profileId];
-  if (!profile) throw new HttpError(400, `Perfil desconhecido: ${agentId} / ${profileId}`);
+  if (!profile) throw new HttpError(400, tr(`Unknown profile: ${agentId} / ${profileId}`, `Perfil desconhecido: ${agentId} / ${profileId}`));
   const configDir = profileConfigDir(profile);
   const env: Record<string, string> = {};
   if (configDir) {
-    if (!agent.configDirEnv) throw new HttpError(400, `O ${agent.label} não tem forma configurada de separar contas.`);
+    if (!agent.configDirEnv) throw new HttpError(400, tr(`${agent.label} has no configured way of separating accounts.`, `O ${agent.label} não tem forma configurada de separar contas.`));
     env[agent.configDirEnv] = configDir;
   }
   return { agent, env, configDir };
@@ -367,7 +370,7 @@ async function resolveAgent(agentId: string, profileId: string): Promise<{ agent
 
 function checkValue(name: string, v: string | undefined): string | undefined {
   if (v === undefined || v === '') return undefined;
-  if (typeof v !== 'string' || v.length > 100 || /[\r\n"]/.test(v)) throw new HttpError(400, `${name} inválido`);
+  if (typeof v !== 'string' || v.length > 100 || /[\r\n"]/.test(v)) throw new HttpError(400, tr(`Invalid ${name}`, `${name} inválido`));
   return v.trim();
 }
 
@@ -399,12 +402,15 @@ async function projectMcp(projectId: string | undefined): Promise<string | undef
   return (await exists(f)) ? f : undefined;
 }
 
+const notInstalled = (agent: AgentDef) =>
+  tr(`${agent.label} is not installed ("${agent.command}" was not found in PATH).`, `O ${agent.label} não está instalado (não encontrei "${agent.command}" no PATH).`);
+
 function finalizeSpawn(agent: AgentDef, args: string[]): { file: string; args: string[]; verbatim: boolean } {
   const resolved = resolveExecutable(agent.command);
-  if (!resolved) throw new HttpError(400, `O ${agent.label} não está instalado (não encontrei "${agent.command}" no PATH).`);
+  if (!resolved) throw new HttpError(400, notInstalled(agent));
   const spawnSpec = buildSpawn(resolved, args);
   if (commandLineLength(spawnSpec) > COMMAND_LINE_LIMIT) {
-    throw new HttpError(400, 'A linha de comandos passa o limite do Windows. Reduza as instruções.');
+    throw new HttpError(400, tr('The command line exceeds the Windows limit. Shorten the instructions.', 'A linha de comandos passa o limite do Windows. Reduza as instruções.'));
   }
   return spawnSpec;
 }
@@ -418,10 +424,10 @@ const worktreeRoot = (settings: Settings, projectId: string) => path.join(settin
 export async function prepareLaunch(input: LaunchInput, create = false): Promise<Prepared> {
   const settings = await loadSettings();
   const project: ProjectDef = await loadProject(input.projectId);
-  if (!(await exists(project.repoPath))) throw new HttpError(400, `A pasta do repo não existe: ${project.repoPath}`);
+  if (!(await exists(project.repoPath))) throw new HttpError(400, tr(`The repository folder does not exist: ${project.repoPath}`, `A pasta do repo não existe: ${project.repoPath}`));
   const { agent, env } = await resolveAgent(input.agent, input.profile);
-  if (!resolveExecutable(agent.command)) throw new HttpError(400, `O ${agent.label} não está instalado (não encontrei "${agent.command}" no PATH).`);
-  const model = checkValue('Modelo', input.model);
+  if (!resolveExecutable(agent.command)) throw new HttpError(400, notInstalled(agent));
+  const model = checkValue(tr('model', 'Modelo'), input.model);
   const effort = checkValue('Effort', input.effort);
   const categories = Array.isArray(input.categories) ? input.categories : project.defaultCategories;
   const mode: Mode = input.mode === 'external' ? 'external' : input.mode === 'browser' ? 'browser' : settings.defaultMode;
@@ -434,16 +440,30 @@ export async function prepareLaunch(input: LaunchInput, create = false): Promise
   let taskTitle: string | undefined;
   let integrates: SessionRecord | undefined;
   if (input.kind === 'task' || input.kind === 'detail') {
-    if (!input.taskFile) throw new HttpError(400, 'Falta a task');
+    if (!input.taskFile) throw new HttpError(400, tr('The task is missing', 'Falta a task'));
     const task = await readTask(docsPath, input.taskFile);
     if (input.kind === 'task' && task.status === LAUNCHABLE_BLOCKED_STATUS) {
-      throw new HttpError(400, 'Esta task ainda está "por-detalhar": tem de ser detalhada e passar a "pronta" antes de ser atribuída.');
+      throw new HttpError(
+        400,
+        tr(
+          'This task is still "por-detalhar": it must be detailed and changed to "pronta" before it can be assigned.',
+          'Esta task ainda está "por-detalhar": tem de ser detalhada e passar a "pronta" antes de ser atribuída.',
+        ),
+      );
     }
     taskTitle = task.id ? `${task.id} ${task.title}` : task.title;
   } else if (input.kind === 'integrate') {
     integrates = getRecord(input.integrateOf ?? '');
-    if (!integrates.worktree || integrates.worktreeRemoved) throw new HttpError(400, 'Essa sessão não tem cópia isolada para integrar.');
-    if (integrates.status === 'running') throw new HttpError(409, 'O agente dessa cópia ainda está a trabalhar. Espere que termine (ou termine-o) antes de integrar.');
+    if (!integrates.worktree || integrates.worktreeRemoved) throw new HttpError(400, tr('That session has no isolated copy to integrate.', 'Essa sessão não tem cópia isolada para integrar.'));
+    if (integrates.status === 'running') {
+      throw new HttpError(
+        409,
+        tr(
+          'The agent of that copy is still working. Wait for it to finish (or stop it) before integrating.',
+          'O agente dessa cópia ainda está a trabalhar. Espere que termine (ou termine-o) antes de integrar.',
+        ),
+      );
+    }
   }
 
   // Onde
@@ -453,11 +473,11 @@ export async function prepareLaunch(input: LaunchInput, create = false): Promise
   const isolation: Isolation = input.kind === 'integrate' || input.kind === 'organize' ? 'repo' : (input.isolation ?? 'repo');
   let worktree: WorktreeRef | undefined;
   if (isolation === 'worktree') {
-    const label = input.kind === 'task' ? input.taskFile! : input.kind === 'detail' ? `detalhar-${input.taskFile}` : `livre-${id.slice(9, 15)}`;
+    const label = input.kind === 'task' ? input.taskFile! : input.kind === 'detail' ? `detail-${input.taskFile}` : `free-${id.slice(9, 15)}`;
     if (create) worktree = await createWorktree(project.repoPath, worktreeRoot(settings, project.id), label);
     else {
       const slug = slugify(label);
-      worktree = { repoPath: project.repoPath, path: path.join(worktreeRoot(settings, project.id), slug), branch: `orch/${slug}`, base: '', baseBranch: '(branch actual)' };
+      worktree = { repoPath: project.repoPath, path: path.join(worktreeRoot(settings, project.id), slug), branch: `orch/${slug}`, base: '', baseBranch: tr('(current branch)', '(branch actual)') };
     }
   }
   const cwd = worktree?.path ?? project.repoPath;
@@ -496,12 +516,12 @@ export async function prepareLaunch(input: LaunchInput, create = false): Promise
     input.kind === 'task'
       ? `${project.name} · ${taskTitle}`
       : input.kind === 'detail'
-        ? `${project.name} · detalhar ${taskTitle}`
+        ? `${project.name} · ${tr('detail', 'detalhar')} ${taskTitle}`
         : input.kind === 'organize'
-          ? `${project.name} · organizar o projecto`
+          ? `${project.name} · ${tr('organise the project', 'organizar o projecto')}`
           : input.kind === 'integrate'
-            ? `${project.name} · integrar ${integrates!.worktree!.branch}`
-        : `${project.name} · sessão livre${worktree ? ` (${worktree.branch})` : ''}`;
+            ? `${project.name} · ${tr('integrate', 'integrar')} ${integrates!.worktree!.branch}`
+        : `${project.name} · ${tr('free session', 'sessão livre')}${worktree ? ` (${worktree.branch})` : ''}`;
   const settingsFile = await agentSettings(agent, project.id, dir);
 
   const args = fillTemplate(agent.args.launch, {
@@ -544,7 +564,7 @@ export async function prepareLaunch(input: LaunchInput, create = false): Promise
     createdAt: new Date().toISOString(),
     status: 'running',
   };
-  const spec: LaunchSpec = { title, mode, ...spawnSpec, cwd, env, envRemove: settings.envRemove };
+  const spec: LaunchSpec = { title, mode, ...spawnSpec, cwd, env, envRemove: settings.envRemove, language: getLanguage() };
   return { record, spec, files, systemPrompt: sp.text, systemPromptParts: sp.parts, instructionsInFile, firstMessage, command: previewCommand(spawnSpec) };
 }
 
@@ -564,7 +584,7 @@ async function start(record: SessionRecord, spec: LaunchSpec, files: Record<stri
     record.error = (e as Error).message;
     record.endedAt = new Date().toISOString();
     await save(record);
-    throw new HttpError(500, `Não consegui lançar o terminal: ${record.error}`);
+    throw new HttpError(500, tr(`Could not start the terminal: ${record.error}`, `Não consegui lançar o terminal: ${record.error}`));
   }
   return view(record);
 }
@@ -587,12 +607,12 @@ export async function launch(input: LaunchInput): Promise<SessionView> {
 
 export async function resume(id: string, mode?: Mode): Promise<SessionView> {
   const prev = getRecord(id);
-  if (prev.status === 'running') throw new HttpError(409, 'Esta sessão ainda está a correr.');
-  if (prev.kind === 'login') throw new HttpError(400, 'Sessões de login não se retomam.');
-  if (prev.worktreeRemoved || !(await exists(prev.cwd))) throw new HttpError(400, `A pasta desta sessão já não existe: ${prev.cwd}`);
+  if (prev.status === 'running') throw new HttpError(409, tr('This session is still running.', 'Esta sessão ainda está a correr.'));
+  if (prev.kind === 'login') throw new HttpError(400, tr('Login sessions cannot be resumed.', 'Sessões de login não se retomam.'));
+  if (prev.worktreeRemoved || !(await exists(prev.cwd))) throw new HttpError(400, tr(`The folder of this session no longer exists: ${prev.cwd}`, `A pasta desta sessão já não existe: ${prev.cwd}`));
   const settings = await loadSettings();
   const { agent, env } = await resolveAgent(prev.agent, prev.profile);
-  if (agent.sessionId === 'preset' && !prev.agentSessionId) throw new HttpError(400, 'Esta sessão não tem ID do agente para retomar.');
+  if (agent.sessionId === 'preset' && !prev.agentSessionId) throw new HttpError(400, tr('This session has no agent ID to resume.', 'Esta sessão não tem ID do agente para retomar.'));
   const newIdValue = newId();
   const dir = sessionDir(newIdValue);
   const settingsFile = await agentSettings(agent, prev.projectId, dir);
@@ -606,7 +626,7 @@ export async function resume(id: string, mode?: Mode): Promise<SessionView> {
   });
   const spawnSpec = finalizeSpawn(agent, args);
   const m: Mode = mode ?? prev.mode;
-  const title = prev.title.replace(/ \(retomada\)$/, '') + ' (retomada)';
+  const title = prev.title.replace(/ \((retomada|resumed)\)$/, '') + tr(' (resumed)', ' (retomada)');
   const record: SessionRecord = {
     ...prev,
     id: newIdValue,
@@ -620,7 +640,7 @@ export async function resume(id: string, mode?: Mode): Promise<SessionView> {
     error: undefined,
     status: 'running',
   };
-  return start(record, { title, mode: m, ...spawnSpec, cwd: prev.cwd, env, envRemove: settings.envRemove }, settingsFile.content ? { 'agent-settings.json': settingsFile.content } : {});
+  return start(record, { title, mode: m, ...spawnSpec, cwd: prev.cwd, env, envRemove: settings.envRemove, language: getLanguage() }, settingsFile.content ? { 'agent-settings.json': settingsFile.content } : {});
 }
 
 export async function login(agentId: string, profileId: string, mode?: Mode): Promise<SessionView> {
@@ -643,7 +663,7 @@ export async function login(agentId: string, profileId: string, mode?: Mode): Pr
     createdAt: new Date().toISOString(),
     status: 'running',
   };
-  return start(record, { title, mode: m, ...spawnSpec, cwd: paths.root(), env, envRemove: settings.envRemove });
+  return start(record, { title, mode: m, ...spawnSpec, cwd: paths.root(), env, envRemove: settings.envRemove, language: getLanguage() });
 }
 
 export async function stop(id: string): Promise<SessionView> {
@@ -678,7 +698,7 @@ export async function stop(id: string): Promise<SessionView> {
 
 function worktreeOf(id: string): { rec: SessionRecord; wt: WorktreeRef } {
   const rec = getRecord(id);
-  if (!rec.worktree) throw new HttpError(400, 'Esta sessão não trabalhou numa cópia isolada.');
+  if (!rec.worktree) throw new HttpError(400, tr('This session did not work in an isolated copy.', 'Esta sessão não trabalhou numa cópia isolada.'));
   return { rec, wt: rec.worktree };
 }
 
@@ -693,7 +713,7 @@ export async function getWorktreeInfo(id: string): Promise<WorktreeInfo & { bran
 
 export async function mergeSession(id: string): Promise<{ output: string }> {
   const { rec, wt } = worktreeOf(id);
-  if (rec.status === 'running') throw new HttpError(409, 'O agente desta cópia ainda está a trabalhar.');
+  if (rec.status === 'running') throw new HttpError(409, tr('The agent of this copy is still working.', 'O agente desta cópia ainda está a trabalhar.'));
   const output = await mergeWorktree(wt);
   rec.mergedAt = new Date().toISOString();
   await save(rec);
@@ -704,7 +724,7 @@ export async function removeSessionWorktree(id: string, force: boolean): Promise
   const { rec, wt } = worktreeOf(id);
   if (rec.worktreeRemoved) return view(rec);
   const busy = sessionInFolder(wt.path);
-  if (busy) throw new HttpError(409, `Há um agente a trabalhar nesta cópia (${busy.title}).`);
+  if (busy) throw new HttpError(409, tr(`An agent is working in this copy (${busy.title}).`, `Há um agente a trabalhar nesta cópia (${busy.title}).`));
   await removeWorktree(wt, force);
   rec.worktreeRemoved = true;
   await save(rec);
@@ -725,7 +745,11 @@ function cleanEnv(remove: string[]): Record<string, string> {
  * A comparação ignora os espaços porque o terminal pode trocá-los por movimentos do cursor.
  */
 const TRUST_PROMPT = 'Yes,Itrustthisfolder';
-const TRUST_MESSAGE = 'Pasta nova: o Claude Code pergunta se confia nela. Escolha "Yes" com a seta para baixo e carregue em Enter ("No" fecha a sessão).';
+const trustMessage = () =>
+  tr(
+    'New folder: Claude Code asks whether it is trusted. Select "Yes" with the down arrow and press Enter ("No" closes the session).',
+    'Pasta nova: o Claude Code pergunta se confia nela. Escolha "Yes" com a seta para baixo e carregue em Enter ("No" fecha a sessão).',
+  );
 const TRUST_TAIL = 8000;
 
 function hasTrustPrompt(terminalText: string): boolean {
@@ -754,7 +778,7 @@ function startPty(record: SessionRecord, spec: LaunchSpec): void {
     if (record.hooks && !activity.has(record.id)) {
       startupTail = (startupTail + data).slice(-TRUST_TAIL);
       if (hasTrustPrompt(startupTail)) {
-        void writeActivity(record.id, { state: 'needs', event: 'trust', message: TRUST_MESSAGE, at: new Date().toISOString() }).catch(() => {});
+        void writeActivity(record.id, { state: 'needs', event: 'trust', message: trustMessage(), at: new Date().toISOString() }).catch(() => {});
       }
     }
     l.chunks.push(data);
@@ -785,7 +809,7 @@ function startPty(record: SessionRecord, spec: LaunchSpec): void {
 function startExternal(record: SessionRecord, spec: LaunchSpec): void {
   const bad = /["%&|<>^\r\n]/;
   for (const p of [spec.cwd, process.execPath, LAUNCHER, sessionDir(record.id)]) {
-    if (bad.test(p)) throw new Error(`Caminho com caracteres que o cmd.exe não aceita: ${p}`);
+    if (bad.test(p)) throw new Error(tr(`Path with characters that cmd.exe does not accept: ${p}`, `Caminho com caracteres que o cmd.exe não aceita: ${p}`));
   }
   const title = spec.title.replace(/["%&|<>^\r\n]/g, ' ');
   // start abre uma consola nova; o lançador recebe o ambiente limpo e completa-o.
@@ -802,7 +826,7 @@ function startExternal(record: SessionRecord, spec: LaunchSpec): void {
 export async function attach(id: string, ws: WebSocket): Promise<void> {
   const rec = records.get(id);
   if (!rec) {
-    ws.close(4404, 'Sessão não encontrada');
+    ws.close(4404, tr('Session not found', 'Sessão não encontrada'));
     return;
   }
   const l = live.get(id);

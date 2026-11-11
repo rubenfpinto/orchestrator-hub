@@ -1,6 +1,7 @@
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { HttpError, exists } from './config.ts';
+import { tr } from './i18n.ts';
 
 export interface TaskSummary {
   file: string;
@@ -77,9 +78,9 @@ export async function listTasks(docsPath: string): Promise<TaskSummary[]> {
 }
 
 export async function readTask(docsPath: string, file: string): Promise<TaskFull> {
-  if (!isTaskFileName(file)) throw new HttpError(400, 'Nome de task inválido');
+  if (!isTaskFileName(file)) throw new HttpError(400, tr('Invalid task name', 'Nome de task inválido'));
   const full = path.join(docsPath, 'tasks', file);
-  if (!(await exists(full))) throw new HttpError(404, `Task não encontrada: ${file}`);
+  if (!(await exists(full))) throw new HttpError(404, tr(`Task not found: ${file}`, `Task não encontrada: ${file}`));
   const { meta, body } = parseFrontmatter(await readFile(full, 'utf8'));
   return { ...summarize(file, meta, body), body };
 }

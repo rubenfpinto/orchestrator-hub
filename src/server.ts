@@ -16,10 +16,12 @@ import {
   profileConfigDir,
   resolveDocsDir,
   saveAgents,
+  saveLanguage,
   updateProject,
   type Mode,
 } from './config.ts';
 import { resolveExecutable } from './command.ts';
+import { LANGUAGES, isLanguage, tr } from './i18n.ts';
 import { APP_DIR } from './paths.ts';
 import {
   attach,
@@ -120,7 +122,7 @@ async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> 
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > 1_000_000) throw new HttpError(413, 'Pedido demasiado grande');
+    if (size > 1_000_000) throw new HttpError(413, tr('Request too large', 'Pedido demasiado grande'));
     chunks.push(chunk as Buffer);
   }
   if (!size) return {};
@@ -129,7 +131,7 @@ async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> 
     if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new Error();
     return v as Record<string, unknown>;
   } catch {
-    throw new HttpError(400, 'JSON inválido');
+    throw new HttpError(400, tr('Invalid JSON', 'JSON inválido'));
   }
 }
 
@@ -142,7 +144,7 @@ function asLaunchInput(b: Record<string, unknown>): LaunchInput {
   const projectId = asString(b.projectId);
   const agent = asString(b.agent);
   const profile = asString(b.profile);
-  if (!projectId || !agent || !profile) throw new HttpError(400, 'Faltam o projecto, o agente ou o perfil');
+  if (!projectId || !agent || !profile) throw new HttpError(400, tr('The project, the agent or the profile is missing', 'Faltam o projecto, o agente ou o perfil'));
   const categories = Array.isArray(b.categories) ? b.categories.filter((c): c is string => typeof c === 'string') : undefined;
   return {
     kind,
@@ -170,7 +172,7 @@ route('GET', '/api/state', async () => {
   const settings = await loadSettings();
   const { agents } = await loadAgents();
   return {
-    settings: { defaultMode: settings.defaultMode, devRoot: settings.devRoot, tasksPerPage: settings.tasksPerPage },
+    settings: { defaultMode: settings.defaultMode, devRoot: settings.devRoot, tasksPerPage: settings.tasksPerPage, language: settings.language },
     categories: await listCategories(),
     agents: Object.entries(agents).map(([id, a]) => {
       const resolved = resolveExecutable(a.command);
@@ -188,6 +190,12 @@ route('GET', '/api/state', async () => {
       };
     }),
   };
+});
+
+route('PUT', '/api/settings/language', async (_p, b) => {
+  if (!isLanguage(b.language)) throw new HttpError(400, tr(`Unsupported language. Use one of: ${LANGUAGES.join(', ')}`, `Língua não suportada. Use uma destas: ${LANGUAGES.join(', ')}`));
+  await saveLanguage(b.language);
+  return { language: b.language };
 });
 
 route('GET', '/api/projects', async () => {
@@ -262,7 +270,7 @@ route('POST', '/api/sessions/:id/merge', async ([id]) => mergeSession(id));
 route('POST', '/api/sessions/:id/worktree/remove', async ([id], b) => removeSessionWorktree(id, b.force === true));
 route('POST', '/api/sessions/:id/integrate', async ([id], b) => {
   const s = getSession(id);
-  if (!s.projectId) throw new HttpError(400, 'Sessão sem projecto');
+  if (!s.projectId) throw new HttpError(400, tr('Session without a project', 'Sessão sem projecto'));
   return launch({
     kind: 'integrate',
     integrateOf: id,
@@ -281,7 +289,7 @@ route('GET', '/api/accounts', async () => listAccounts(false));
 route('POST', '/api/models', async (_p, b) => {
   const agent = asString(b.agent);
   const profile = asString(b.profile);
-  if (!agent || !profile) throw new HttpError(400, 'Faltam o agente ou o perfil');
+  if (!agent || !profile) throw new HttpError(400, tr('The agent or the profile is missing', 'Faltam o agente ou o perfil'));
   return profileModels(agent, profile, asString(b.projectId));
 });
 route('POST', '/api/accounts/refresh', async () => listAccounts(true));
@@ -289,13 +297,13 @@ route('POST', '/api/accounts/refresh', async () => listAccounts(true));
 route('POST', '/api/agents/:agent/profiles', async ([agentId], b) => {
   const id = asString(b.id)?.trim().toLowerCase();
   const label = asString(b.label)?.trim();
-  if (!id || !/^[a-z0-9-]{1,40}$/.test(id)) throw new HttpError(400, 'O ID do perfil só pode ter letras minúsculas, números e hífens');
-  if (!label || label.length > 60) throw new HttpError(400, 'Falta o nome do perfil');
+  if (!id || !/^[a-z0-9-]{1,40}$/.test(id)) throw new HttpError(400, tr('The profile ID may contain only lowercase letters, digits and hyphens', 'O ID do perfil só pode ter letras minúsculas, números e hífens'));
+  if (!label || label.length > 60) throw new HttpError(400, tr('The profile name is missing', 'Falta o nome do perfil'));
   const data = await loadAgents();
   const agent = data.agents[agentId];
-  if (!agent) throw new HttpError(404, 'Agente desconhecido');
-  if (!agent.configDirEnv) throw new HttpError(400, `O ${agent.label} ainda não tem forma configurada de separar contas.`);
-  if (agent.profiles[id]) throw new HttpError(409, 'Já existe um perfil com esse ID');
+  if (!agent) throw new HttpError(404, tr('Unknown agent', 'Agente desconhecido'));
+  if (!agent.configDirEnv) throw new HttpError(400, tr(`${agent.label} has no configured way of separating accounts yet.`, `O ${agent.label} ainda não tem forma configurada de separar contas.`));
+  if (agent.profiles[id]) throw new HttpError(409, tr('A profile with this ID already exists', 'Já existe um perfil com esse ID'));
   agent.profiles[id] = { label, configDir: `perfis/${agentId}-${id}` };
   await saveAgents(data);
   return { id, label };
@@ -304,10 +312,10 @@ route('POST', '/api/agents/:agent/profiles', async ([agentId], b) => {
 // Muda só o nome que se vê; o ID fica (é o que está nas sessões, nas atribuições e no nome da pasta de login).
 route('PUT', '/api/agents/:agent/profiles/:profile', async ([agentId, profileId], b) => {
   const label = asString(b.label)?.trim();
-  if (!label || label.length > 60) throw new HttpError(400, 'Falta o nome do perfil');
+  if (!label || label.length > 60) throw new HttpError(400, tr('The profile name is missing', 'Falta o nome do perfil'));
   const data = await loadAgents();
   const profile = data.agents[agentId]?.profiles[profileId];
-  if (!profile) throw new HttpError(404, 'Perfil desconhecido');
+  if (!profile) throw new HttpError(404, tr('Unknown profile', 'Perfil desconhecido'));
   profile.label = label;
   await saveAgents(data);
   return { id: profileId, label };
@@ -315,10 +323,10 @@ route('PUT', '/api/agents/:agent/profiles/:profile', async ([agentId, profileId]
 
 route('PUT', '/api/agents/:agent/default-profile', async ([agentId], b) => {
   const profileId = asString(b.profile);
-  if (!profileId) throw new HttpError(400, 'Falta o perfil');
+  if (!profileId) throw new HttpError(400, tr('The profile is missing', 'Falta o perfil'));
   const data = await loadAgents();
   const agent = data.agents[agentId];
-  if (!agent?.profiles[profileId]) throw new HttpError(404, 'Perfil desconhecido');
+  if (!agent?.profiles[profileId]) throw new HttpError(404, tr('Unknown profile', 'Perfil desconhecido'));
   agent.defaultProfile = profileId;
   await saveAgents(data);
   return { defaultProfile: profileId };
@@ -331,7 +339,7 @@ route('POST', '/api/agents/:agent/profiles/:profile/login', async ([agentId, pro
 
 async function handleApi(req: IncomingMessage, res: ServerResponse, pathname: string, port: number): Promise<void> {
   const method = req.method ?? 'GET';
-  if (method !== 'GET' && !checkOrigin(req, port)) throw new HttpError(403, 'Origem não autorizada');
+  if (method !== 'GET' && !checkOrigin(req, port)) throw new HttpError(403, tr('Origin not allowed', 'Origem não autorizada'));
   if (method !== 'GET' && !/^application\/json\b/i.test(req.headers['content-type'] ?? '')) {
     throw new HttpError(415, 'Use application/json');
   }
@@ -344,7 +352,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, pathname: st
     sendJson(res, 200, await handler(params, body));
     return;
   }
-  throw new HttpError(404, 'Rota desconhecida');
+  throw new HttpError(404, tr('Unknown route', 'Rota desconhecida'));
 }
 
 // ---------------------------------------------------------------- ficheiros estáticos
@@ -356,12 +364,12 @@ async function serveStatic(res: ServerResponse, pathname: string): Promise<void>
     const rel = VENDOR[pathname.slice('/vendor/'.length)];
     if (rel) file = path.join(APP_DIR, rel);
   } else if (/^\/[\w-]+\.(js|css|svg)$/.test(pathname)) file = path.join(APP_DIR, 'public', pathname.slice(1));
-  if (!file) throw new HttpError(404, 'Não encontrado');
+  if (!file) throw new HttpError(404, tr('Not found', 'Não encontrado'));
   let data: Buffer;
   try {
     data = await readFile(file);
   } catch {
-    throw new HttpError(404, 'Não encontrado');
+    throw new HttpError(404, tr('Not found', 'Não encontrado'));
   }
   res.writeHead(200, { 'Content-Type': CONTENT_TYPES[path.extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-cache' });
   res.end(data);
@@ -383,7 +391,7 @@ export async function startServer(opts: { port?: number } = {}): Promise<Running
   const server = createServer((req, res) => {
     for (const [k, v] of Object.entries(securityHeaders(port))) res.setHeader(k, v);
     if (!checkHost(req, port)) {
-      sendJson(res, 403, { error: 'Host não autorizado' });
+      sendJson(res, 403, { error: tr('Host not allowed', 'Host não autorizado') });
       return;
     }
     const pathname = new URL(req.url ?? '/', 'http://x').pathname;
