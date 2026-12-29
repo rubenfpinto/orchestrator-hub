@@ -7,6 +7,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Orchestrator.Contracts;
 using Orchestrator.Hub;
 using Orchestrator.Hub.Auth;
+using Orchestrator.Hub.Teams;
+using Orchestrator.Runner.Hosting;
 
 namespace Orchestrator.Tests;
 
@@ -64,6 +66,17 @@ public sealed class TestHub : IAsyncDisposable
         return (await response.Content.ReadFromJsonAsync<PairResponse>())!;
     }
 
+    public async Task<TeamView> WaitForTeam(Func<TeamView, bool> condition)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        while (true)
+        {
+            var teams = await Http.GetFromJsonAsync<List<TeamView>>("/api/teams", timeout.Token);
+            if (teams!.FirstOrDefault(condition) is { } team) return team;
+            await Task.Delay(50, timeout.Token);
+        }
+    }
+
     public HubConnection BrowserConnection(string? origin = null) => new HubConnectionBuilder()
         .WithUrl(Url + HubRoutes.App, o =>
         {
@@ -77,6 +90,31 @@ public sealed class TestHub : IAsyncDisposable
         await _app.StopAsync();
         await _app.DisposeAsync();
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        Directory.Delete(Folder, true);
+        await StopHosts();
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                Directory.Delete(Folder, true);
+                return;
+            }
+            catch (Exception e) when (attempt < 50 && e is IOException or UnauthorizedAccessException)
+            {
+                // O Windows demora um pouco a largar os ficheiros de um processo que acabou.
+                await Task.Delay(100);
+            }
+        }
+    }
+
+    /// <summary>Os agentes sobrevivem ao runner: um teste que falhe a meio não os pode deixar a correr.</summary>
+    private async Task StopHosts()
+    {
+        var sessions = Path.Combine(Folder, "state", "sessions");
+        if (!Directory.Exists(sessions)) return;
+        foreach (var directory in Directory.EnumerateDirectories(sessions))
+        {
+            using var host = new HostConnection(directory, (_, _) => { });
+            await host.Kill();
+        }
     }
 }

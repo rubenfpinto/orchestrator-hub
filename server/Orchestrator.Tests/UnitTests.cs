@@ -42,9 +42,10 @@ public sealed class UnitTests
     [Fact]
     public void Project_hooks_are_kept_when_ours_are_added()
     {
-        var settings = JsonNode.Parse(ActivityHook.BuildSettings("""{"model":"opus","hooks":{"Stop":[{"hooks":[]}]}}""", @"C:\state\1"))!;
+        var settings = JsonNode.Parse(ActivityHook.BuildSettings("""{"model":"opus","hooks":{"Stop":[{"hooks":[]}]}}""", @"C:\app\runner.exe", @"C:\state\1"))!;
         Assert.Equal("opus", (string?)settings["model"]);
         Assert.Equal(2, settings["hooks"]!["Stop"]!.AsArray().Count);
+        Assert.Equal("\"C:/app/runner.exe\" hook \"C:/state/1\"", (string?)settings["hooks"]!["Stop"]![1]!["hooks"]![0]!["command"]);
         Assert.Equal("", (string?)settings["attribution"]!["commit"]);
     }
 

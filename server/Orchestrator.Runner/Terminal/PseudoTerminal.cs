@@ -7,7 +7,7 @@ namespace Orchestrator.Runner.Terminal;
 
 /// <summary>
 /// Processo ligado a um pseudo-terminal do Windows (ConPTY). O processo e os filhos ficam num job object:
-/// se o runner acabar, o Windows termina-os, e não ficam agentes perdidos a gastar tokens.
+/// se o host da sessão acabar, o Windows termina-os, e não ficam agentes perdidos a gastar tokens.
 /// </summary>
 public sealed class PseudoTerminal : IDisposable
 {
@@ -25,7 +25,8 @@ public sealed class PseudoTerminal : IDisposable
         _output = new FileStream(output, FileAccess.Read, 0);
     }
 
-    public static unsafe PseudoTerminal Start(string commandLine, string workingDirectory, IReadOnlyDictionary<string, string> environment, int columns, int rows)
+    /// <summary>O processo recebe o ambiente deste.</summary>
+    public static unsafe PseudoTerminal Start(string commandLine, string workingDirectory, int columns, int rows)
     {
         Check(CreatePipe(out var consoleInput, out var input, 0, 0));
         Check(CreatePipe(out var output, out var consoleOutput, 0, 0));
@@ -46,15 +47,14 @@ public sealed class PseudoTerminal : IDisposable
 
             var startup = new StartupInfoEx { AttributeList = attributes };
             startup.StartupInfo.Size = sizeof(StartupInfoEx);
-            // Com os handles a zero, o processo usa o pseudo-terminal mesmo que o runner tenha a saída redireccionada.
+            // Com os handles a zero, o processo usa o pseudo-terminal mesmo que o host tenha a saída redireccionada.
             startup.StartupInfo.Flags = StartfUseStdHandles;
 
             ProcessInformation info;
             fixed (char* line = commandLine + '\0')
-            fixed (char* env = EnvironmentBlock(environment))
             {
                 // Arranca suspenso para entrar no job antes de poder criar filhos.
-                Check(CreateProcess(null, line, 0, 0, false, CreateSuspended | ExtendedStartupInfo | UnicodeEnvironment, env, workingDirectory, ref startup, out info));
+                Check(CreateProcess(null, line, 0, 0, false, CreateSuspended | ExtendedStartupInfo, null, workingDirectory, ref startup, out info));
             }
             var process = new SafeProcessHandle(info.Process, true);
             using var thread = new SafeFileHandle(info.Thread, true);
@@ -163,13 +163,6 @@ public sealed class PseudoTerminal : IDisposable
         _job.Dispose();
     }
 
-    private static string EnvironmentBlock(IReadOnlyDictionary<string, string> environment)
-    {
-        var block = new StringBuilder();
-        foreach (var (key, value) in environment.OrderBy(e => e.Key, StringComparer.OrdinalIgnoreCase)) block.Append(key).Append('=').Append(value).Append('\0');
-        return block.Append('\0').ToString();
-    }
-
     private static unsafe SafeFileHandle CreateKillOnCloseJob()
     {
         var job = CreateJobObject(0, null);
@@ -193,7 +186,7 @@ public sealed class PseudoTerminal : IDisposable
 
     private const nint AttributePseudoConsole = 0x00020016;
     private const int StartfUseStdHandles = 0x100;
-    private const uint CreateSuspended = 0x4, UnicodeEnvironment = 0x400, ExtendedStartupInfo = 0x80000;
+    private const uint CreateSuspended = 0x4, ExtendedStartupInfo = 0x80000;
     private const int JobExtendedLimitInformation = 9;
     private const uint JobLimitKillOnClose = 0x2000;
 

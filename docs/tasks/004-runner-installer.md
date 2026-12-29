@@ -40,6 +40,7 @@ Several PCs will be added. The user wants every deploy to be done in the same wa
 - Install, update and uninstall on a second PC or in Windows Sandbox.
 
 ## Dependências / riscos / perguntas em aberto
-- Updating without stopping the agents depends on 003.
+- An update does not stop the agents: each session runs in its own host process, from a copy of the program in the state folder. Confirm that this also holds when the runner is started by the scheduled task, whose job object may not let the hosts leave (`DetachedProcess`).
+- Uninstalling must stop the running hosts first.
 - An unsigned installer triggers a SmartScreen warning.
 - A new PC also needs the local data of the Orchestrator (`agents.json`, `global/`, `projects/`), today created by version 1 from `examples/`. The installer must create it.

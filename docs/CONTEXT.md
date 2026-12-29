@@ -31,7 +31,10 @@ Browser / phone (PWA) ──► Hub (one, online) ◄── outbound connection 
 How it works:
 - The runner opens the connection, so no port is opened on the PC and it works behind NAT and CGNAT. If the connection drops, the agents keep working.
 - Terminal output is sent only while somebody is viewing it. Each chunk is numbered; when one is missing the browser asks for the whole content again.
-- Agents run in a job object: when the runner stops, Windows stops them. They can be resumed.
+- Each session has its own host process (`Orchestrator.Runner host <session folder>`, code in `Hosting/`), which owns the terminal. Stopping, updating or killing the runner does not stop the agents; on start it reconnects to the hosts through a named pipe restricted to the Windows user.
+- The agent and its children are in a job object of the host: they end together. The host holds `host.lock` open while it lives and writes `exit.json` at the end. A session without either is shown as interrupted, for example after a Windows restart, and can be resumed.
+- Hosts and hooks run from a copy of the program in `program/<version>` in the state folder, so that running agents do not lock the files of the runner. Unused copies are removed.
+- A new runner talks to older hosts: in the pipe messages (`HostMessage`), fields and types may only be added.
 - Session states come from the hooks of Claude Code, which run `Orchestrator.Runner hook <session folder>`. They use no tokens.
 - SQLite was chosen because there is one user and one hub process, and it needs no separate server. Access goes through EF Core.
 

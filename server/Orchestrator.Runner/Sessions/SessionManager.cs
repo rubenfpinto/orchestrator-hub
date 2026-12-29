@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Orchestrator.Contracts;
+using Orchestrator.Runner.Hosting;
 using Orchestrator.Runner.Terminal;
 using Orchestrator.Runner.Workspace;
 
@@ -11,7 +12,7 @@ namespace Orchestrator.Runner.Sessions;
 /// <summary>O que fica gravado em session.json. A pasta de trabalho e o ID do agente não saem do PC.</summary>
 public sealed record StoredSession(SessionInfo Info, string WorkingDirectory, string? AgentSessionId);
 
-public sealed class SessionManager(RunnerOptions options, LocalData data, Prompts prompts, ILogger<SessionManager> log) : IDisposable
+public sealed class SessionManager(RunnerOptions options, LocalData data, Prompts prompts, HostProgram program, ILogger<SessionManager> log) : IDisposable
 {
     private const int Columns = 120, Rows = 30;
     private const int MinColumns = 10, MaxColumns = 500, MinRows = 3, MaxRows = 300;
@@ -21,7 +22,7 @@ public sealed class SessionManager(RunnerOptions options, LocalData data, Prompt
     private const string InstructionsFile = "instructions.md";
 
     private readonly ConcurrentDictionary<string, StoredSession> _sessions = new();
-    private readonly ConcurrentDictionary<string, LiveTerminal> _live = new();
+    private readonly ConcurrentDictionary<string, HostConnection> _live = new();
     private readonly Lock _lock = new();
 
     public event Action<SessionInfo>? Changed;
@@ -40,9 +41,15 @@ public sealed class SessionManager(RunnerOptions options, LocalData data, Prompt
             {
                 var session = JsonSerializer.Deserialize<StoredSession>(File.ReadAllText(Path.Combine(directory, "session.json")))!;
                 _sessions[session.Info.Id] = session;
-                // O Windows terminou os agentes quando o runner parou (job object).
-                if (session.Info.Status == SessionStatus.Running)
-                    Update(session.Info.Id, s => s with { Status = SessionStatus.Interrupted, Activity = AgentActivity.Unknown, EndedAt = DateTimeOffset.UtcNow });
+                if (session.Info.Status != SessionStatus.Running) continue;
+                // Os agentes não param com o runner: volta a segui-los, ou regista como acabaram entretanto.
+                if (HostFiles.IsAlive(directory))
+                {
+                    var host = Connect(session.Info.Id);
+                    host.Resume();
+                    _ = Watch(session.Info.Id, host);
+                }
+                else Finish(session.Info.Id, HostFiles.ReadExit(directory));
             }
             catch (Exception e) when (e is IOException or JsonException)
             {
@@ -76,24 +83,22 @@ public sealed class SessionManager(RunnerOptions options, LocalData data, Prompt
     private void Save(StoredSession session)
     {
         _sessions[session.Info.Id] = session;
-        File.WriteAllText(Path.Combine(DirectoryOf(session.Info.Id), "session.json"), JsonSerializer.Serialize(session));
+        HostFiles.WriteWhole(Path.Combine(DirectoryOf(session.Info.Id), "session.json"), JsonSerializer.Serialize(session));
     }
 
     /// <summary>Passa para as sessões o estado que os hooks escreveram.</summary>
     public void RefreshActivity()
     {
-        foreach (var (id, terminal) in _live)
+        foreach (var id in _live.Keys)
         {
-            var state = ActivityHook.Read(DirectoryOf(id))
-                ?? (terminal.TrustPromptSeen ? new ActivityState(AgentActivity.NeedsAttention, "Claude Code asks whether this folder is trusted.") : null);
-            if (state is null) continue;
+            if (ActivityHook.Read(DirectoryOf(id)) is not { } state) continue;
             Update(id, s => s.Status == SessionStatus.Running ? s with { Activity = state.Activity, ActivityMessage = state.Message } : s);
         }
     }
 
     // ---------------------------------------------------------------- lançar
 
-    public SessionInfo Start(StartSessionRequest request)
+    public async Task<SessionInfo> Start(StartSessionRequest request)
     {
         var project = data.Project(request.ProjectId);
         if (!Directory.Exists(project.RepoPath)) throw new CommandException(ErrorCodes.ProjectFolderMissing, project.DisplayName);
@@ -154,10 +159,10 @@ public sealed class SessionManager(RunnerOptions options, LocalData data, Prompt
             CreatedAt = DateTimeOffset.UtcNow,
             CanResume = agentSessionId is not null,
         };
-        return Launch(new StoredSession(info, project.RepoPath, agentSessionId), agent, profile, arguments);
+        return await Launch(new StoredSession(info, project.RepoPath, agentSessionId), agent, profile, arguments);
     }
 
-    public SessionInfo Resume(string id)
+    public async Task<SessionInfo> Resume(string id)
     {
         var previous = Get(id);
         if (previous.Info.Status == SessionStatus.Running) throw new CommandException(ErrorCodes.SessionRunning, previous.Info.Title);
@@ -188,48 +193,84 @@ public sealed class SessionManager(RunnerOptions options, LocalData data, Prompt
             ExitCode = null,
             Error = null,
         };
-        return Launch(previous with { Info = info }, agent, profile, arguments);
+        return await Launch(previous with { Info = info }, agent, profile, arguments);
     }
 
-    private SessionInfo Launch(StoredSession session, AgentDefinition agent, AgentProfile profile, IReadOnlyList<string> arguments)
+    private HostConnection Connect(string id) => _live[id] = new HostConnection(DirectoryOf(id), (seq, text) => Output?.Invoke(id, seq, text));
+
+    private async Task<SessionInfo> Launch(StoredSession session, AgentDefinition agent, AgentProfile profile, IReadOnlyList<string> arguments)
     {
         var id = session.Info.Id;
-        LiveTerminal live;
+        var directory = DirectoryOf(id);
+        HostConnection? host = null;
         try
         {
-            var commandLine = CommandLine.Build(agent.Command, arguments);
-            var terminal = PseudoTerminal.Start(commandLine, session.WorkingDirectory, BuildEnvironment(agent, profile), Columns, Rows);
-            live = new LiveTerminal(terminal, Path.Combine(DirectoryOf(id), "output.log"), (seq, text) => Output?.Invoke(id, seq, text));
+            HostFiles.WriteLaunch(directory, new HostLaunch(CommandLine.Build(agent.Command, arguments), session.WorkingDirectory, Columns, Rows));
+            // Grava antes de lançar: se o runner morrer a meio, o próximo encontra o host.
+            lock (_lock) Save(session);
+            program.Start(directory, BuildEnvironment(agent, profile));
+            host = Connect(id);
+            await host.Start();
         }
         catch
         {
-            Directory.Delete(DirectoryOf(id), true);
+            _live.TryRemove(id, out _);
+            _sessions.TryRemove(id, out _);
+            host?.Dispose();
+            DeleteDirectory(directory);
             throw;
         }
-        _live[id] = live;
-        lock (_lock) Save(session);
         Changed?.Invoke(session.Info);
-        _ = Watch(id, live);
+        _ = Watch(id, host);
         return session.Info;
     }
 
-    private async Task Watch(string id, LiveTerminal live)
+    private void DeleteDirectory(string directory)
     {
         try
         {
-            var code = await live.Run();
-            Update(id, s => s with { Status = SessionStatus.Ended, Activity = AgentActivity.Unknown, ActivityMessage = null, ExitCode = code, EndedAt = DateTimeOffset.UtcNow });
+            Directory.Delete(directory, true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // O host pode ainda estar a fechar.
+            log.LogWarning("Session folder {Folder} was not removed", Path.GetFileName(directory));
+        }
+    }
+
+    private async Task Watch(string id, HostConnection host)
+    {
+        try
+        {
+            Finish(id, await host.Ended);
+        }
+        catch (OperationCanceledException)
+        {
+            // O runner está a parar; o agente continua.
+            return;
         }
         catch (Exception e)
         {
             log.LogError(e, "Session {Id} failed", id);
-            Update(id, s => s with { Status = SessionStatus.Failed, Activity = AgentActivity.Unknown, Error = e.GetType().Name, EndedAt = DateTimeOffset.UtcNow });
+            Finish(id, new HostExit(null, DateTimeOffset.UtcNow, e.GetType().Name));
         }
-        finally
+        _live.TryRemove(id, out _);
+        host.Dispose();
+    }
+
+    /// <summary>Regista o fim de uma sessão. Null: o host acabou à força ou o PC desligou-se.</summary>
+    private void Finish(string id, HostExit? exit)
+    {
+        if (exit?.Detail is { } detail) log.LogError("Session {Id} failed: {Detail}", id, detail);
+        Update(id, s => s with
         {
-            _live.TryRemove(id, out _);
-            live.Dispose();
-        }
+            Status = exit is null ? SessionStatus.Interrupted : exit.Error is null ? SessionStatus.Ended : SessionStatus.Failed,
+            Activity = AgentActivity.Unknown,
+            ActivityMessage = null,
+            ExitCode = exit?.ExitCode,
+            Error = exit?.Error,
+            EndedAt = exit?.EndedAt ?? DateTimeOffset.UtcNow,
+        });
     }
 
     private (AgentDefinition, AgentProfile) Resolve(string agentId, string profileId)
@@ -261,7 +302,7 @@ public sealed class SessionManager(RunnerOptions options, LocalData data, Prompt
         var projectFile = ProjectFile(projectId, "settings.json");
         if (!agent.ActivityHooks) return projectFile;
         var file = Path.Combine(directory, "agent-settings.json");
-        File.WriteAllText(file, ActivityHook.BuildSettings(projectFile is null ? null : File.ReadAllText(projectFile), directory));
+        File.WriteAllText(file, ActivityHook.BuildSettings(projectFile is null ? null : File.ReadAllText(projectFile), program.Executable, directory));
         return file;
     }
 
@@ -281,14 +322,14 @@ public sealed class SessionManager(RunnerOptions options, LocalData data, Prompt
     public SessionInfo Stop(string id)
     {
         var session = Get(id);
-        if (_live.TryGetValue(id, out var live)) live.Kill();
+        if (_live.TryGetValue(id, out var live)) _ = live.Kill();
         return session.Info;
     }
 
-    public TerminalSnapshot Attach(string id)
+    public async Task<TerminalSnapshot> Attach(string id)
     {
         Get(id);
-        return _live.TryGetValue(id, out var live) ? live.Attach() : new TerminalSnapshot(ReadLogTail(id), 0, false);
+        return (_live.TryGetValue(id, out var live) ? await live.Attach() : null) ?? new TerminalSnapshot(ReadLogTail(id), 0, false);
     }
 
     public void Detach(string id)
@@ -316,7 +357,7 @@ public sealed class SessionManager(RunnerOptions options, LocalData data, Prompt
 
     private string ReadLogTail(string id)
     {
-        var file = Path.Combine(DirectoryOf(id), "output.log");
+        var file = Path.Combine(DirectoryOf(id), LiveTerminal.LogFile);
         if (!File.Exists(file)) return "";
         using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         stream.Seek(-Math.Min(stream.Length, LiveTerminal.BufferLength), SeekOrigin.End);
@@ -324,9 +365,10 @@ public sealed class SessionManager(RunnerOptions options, LocalData data, Prompt
         return reader.ReadToEnd();
     }
 
+    /// <summary>Larga os hosts sem os parar: o próximo runner volta a ligar-se a eles.</summary>
     public void Dispose()
     {
-        foreach (var live in _live.Values) live.Kill();
+        foreach (var live in _live.Values) live.Dispose();
     }
 }
 

@@ -22,7 +22,19 @@ public static class ActivityHook
     {
         try
         {
-            if (Interpret(input) is not { } state) return;
+            if (Interpret(input) is { } state) Save(directory, state);
+        }
+        catch (Exception)
+        {
+            // Fica o estado anterior.
+        }
+    }
+
+    /// <summary>Nunca falha, pela mesma razão.</summary>
+    public static void Save(string directory, ActivityState state)
+    {
+        try
+        {
             // Escreve ao lado e troca, para o runner nunca ler um ficheiro a meio.
             var temporary = Path.Combine(directory, $"{FileName}.{Environment.ProcessId}");
             File.WriteAllText(temporary, JsonSerializer.Serialize(state));
@@ -63,7 +75,7 @@ public static class ActivityHook
     }
 
     /// <summary>Definições do projecto (se houver) com os hooks acrescentados e sem assinatura nos commits.</summary>
-    public static string BuildSettings(string? projectSettings, string sessionDirectory)
+    public static string BuildSettings(string? projectSettings, string executable, string sessionDirectory)
     {
         var settings = (projectSettings is null ? null : JsonNode.Parse(projectSettings) as JsonObject) ?? [];
         var hooks = settings["hooks"] as JsonObject;
@@ -74,7 +86,7 @@ public static class ActivityHook
             if (list is null) hooks[name] = list = [];
             var entry = new JsonObject
             {
-                ["hooks"] = new JsonArray(new JsonObject { ["type"] = "command", ["command"] = CommandFor(sessionDirectory), ["timeout"] = TimeoutSeconds }),
+                ["hooks"] = new JsonArray(new JsonObject { ["type"] = "command", ["command"] = CommandFor(executable, sessionDirectory), ["timeout"] = TimeoutSeconds }),
             };
             if (name == "PostToolUse") entry["matcher"] = "*";
             list.Add(entry);
@@ -83,10 +95,9 @@ public static class ActivityHook
         return settings.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }
 
-    private static string CommandFor(string directory)
+    private static string CommandFor(string executable, string directory)
     {
         static string Quoted(string path) => $"\"{path.Replace('\\', '/')}\"";
-        var executable = Path.Combine(AppContext.BaseDirectory, "Orchestrator.Runner.exe");
         return $"{Quoted(executable)} {Command} {Quoted(directory)}";
     }
 }

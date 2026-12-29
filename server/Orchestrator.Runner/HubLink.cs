@@ -148,10 +148,10 @@ public sealed class HubLink(Pairing pairing, RunnerOptions options, LocalData da
             var project = data.Project(id);
             return Task.FromResult(TaskFiles.Read(Path.Combine(project.RepoPath, data.DocsDir(project)), file));
         }));
-        connection.On(nameof(IRunnerClient.StartSession), (StartSessionRequest request) => Command(() => Task.FromResult(sessions.Start(request))));
-        connection.On(nameof(IRunnerClient.ResumeSession), (string id) => Command(() => Task.FromResult(sessions.Resume(id))));
+        connection.On(nameof(IRunnerClient.StartSession), (StartSessionRequest request) => Command(() => sessions.Start(request)));
+        connection.On(nameof(IRunnerClient.ResumeSession), (string id) => Command(() => sessions.Resume(id)));
         connection.On(nameof(IRunnerClient.StopSession), (string id) => Command(() => Task.FromResult(sessions.Stop(id))));
-        connection.On(nameof(IRunnerClient.AttachTerminal), (string id) => Command(() => Task.FromResult(sessions.Attach(id))));
+        connection.On(nameof(IRunnerClient.AttachTerminal), (string id) => Command(() => sessions.Attach(id)));
         connection.On(nameof(IRunnerClient.DetachTerminal), (string id) => sessions.Detach(id));
         connection.On(nameof(IRunnerClient.SendInput), (string id, string text) => sessions.Write(id, text));
         connection.On(nameof(IRunnerClient.ResizeTerminal), (string id, int columns, int rows) => sessions.Resize(id, columns, rows));
