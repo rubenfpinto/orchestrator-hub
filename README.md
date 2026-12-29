@@ -59,6 +59,10 @@ When `devRoot` is not set, the folder that contains the Orchestrator is used as 
 
 The server listens only on `127.0.0.1`. Because it starts processes with the permissions of the current user, it rejects requests with an unexpected `Host` header (protection against DNS rebinding) and accepts state changes and terminal connections only from its own page (`Origin` check).
 
+## Online platform (in development)
+
+The `server/` and `web/` folders contain the next version: a hub in .NET 10 with a React PWA, which controls the projects of several PCs from any browser or phone, and a runner that is installed on each PC. The agents and their logins stay on the PCs. See [docs/CONTEXT.md](docs/CONTEXT.md#online-platform).
+
 ## Development
 
 - Type check: `npm run check`

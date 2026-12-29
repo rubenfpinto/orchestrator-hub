@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="Orchestrator.Contracts/Orchestrator.Contracts.csproj" />
+  <Project Path="Orchestrator.Hub/Orchestrator.Hub.csproj" />
+  <Project Path="Orchestrator.Runner/Orchestrator.Runner.csproj" />
+  <Project Path="Orchestrator.Tests/Orchestrator.Tests.csproj" />
+</Solution>

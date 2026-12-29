@@ -1,6 +1,6 @@
 # Orchestrator — project context
 
-Updated: 2026-11-11
+Updated: 2026-12-29
 
 ## Purpose
 
@@ -11,6 +11,57 @@ For each project it shows the context, the roadmap and the pending tasks. For ea
 The Orchestrator keeps the **instructions for agents**, so that they are not repeated in every project. These instructions are sent to the agent when it starts.
 
 All data is kept in **files**; there is no database. The application uses the files that already exist in a repository and adds only those that are missing.
+
+This document describes version 1, which is in use. The online platform that will replace it is described in the next section.
+
+## Online platform
+
+Under development in `server/` and `web/`; the plan is in [ROADMAP.md](ROADMAP.md#online-platform).
+
+```
+Browser / phone (PWA) ──► Hub (one, online) ◄── outbound connection ── Runner (one per PC) ──► agents, repositories, logins
+```
+
+- **`server/Orchestrator.Hub`** (ASP.NET Core 10, SignalR, SQLite through EF Core): login, teams, push notifications, audit log and relay between browsers and PCs. It also serves the compiled interface. It stores no code, credentials or terminal output; project documents and terminal output only pass through it.
+- **`server/Orchestrator.Runner`** (.NET 10, Windows): starts the agents in pseudo-terminals (ConPTY) and keeps the sessions. It reads the same local data as version 1 (`settings.json`, `agents.json`, `global/`, `projects/`) and never writes to it. Its own state is in `%LOCALAPPDATA%/Orchestrator/Runner`.
+- **`server/Orchestrator.Contracts`**: messages between both. `IRunnerClient` is the complete list of commands a PC accepts.
+- **`server/Orchestrator.Tests`**: unit, security and end-to-end tests with a real hub, runner and terminal, and a fake agent.
+- **`web/`** (React, TypeScript, Vite): the PWA. `npm run build` writes to `server/Orchestrator.Hub/wwwroot`, which is not in git.
+
+How it works:
+- The runner opens the connection, so no port is opened on the PC and it works behind NAT and CGNAT. If the connection drops, the agents keep working.
+- Terminal output is sent only while somebody is viewing it. Each chunk is numbered; when one is missing the browser asks for the whole content again.
+- Agents run in a job object: when the runner stops, Windows stops them. They can be resumed.
+- Session states come from the hooks of Claude Code, which run `Orchestrator.Runner hook <session folder>`. They use no tokens.
+- SQLite was chosen because there is one user and one hub process, and it needs no separate server. Access goes through EF Core.
+
+Security (whoever enters the hub can run code on every PC):
+- One account, created with a code shown in the hub console, always with a second factor. Lockout after 5 failures and a rate limit per address.
+- State changes and the real-time connection are accepted only from the page itself (`Origin` check).
+- Pairing codes work once and expire. The hub stores only the hash of the runner token; on the PC it is encrypted for the Windows account (DPAPI). Removing a team closes its connection immediately.
+- The runner accepts only project, task and agent names that exist in its own configuration, never paths.
+- The hub listens on `127.0.0.1` and needs an HTTPS proxy in front of it. Forwarded headers are accepted only from the same machine.
+- The `data/` folder of the hub contains the database and the signing keys, and must be protected and backed up.
+
+Build, run and test:
+- Requirements: .NET 10 SDK, Node.js 24, and Windows for the runner and the tests.
+- Interface: `npm install` and `npm run build` in `web/` (before building the hub). Development: `npm run dev`, with the hub running.
+- Hub: `dotnet run --project server/Orchestrator.Hub`, then open `http://localhost:4320`.
+- Runner: set `Runner:DataRoot` in `appsettings.json` (or `Runner__DataRoot`) to the Orchestrator folder; `Orchestrator.Runner pair <hub address> <code>` once; then start it without arguments, in the session of the Windows user that has the agent logins.
+- Tests: `dotnet test server/Orchestrator.Tests`.
+- New migration: `dotnet tool restore` in `server/`, then `dotnet ef migrations add <Name> -o Data/Migrations` in `server/Orchestrator.Hub`.
+
+Where to add things:
+- **New command for the PCs:** `IRunnerClient` in the contracts, its handler in `HubLink.Register`, a route in `TeamEndpoints`, a function in `web/src/api.ts`. Expected errors use a code from `ErrorCodes`, translated in `web/src/i18n.ts`.
+- **New notification:** `Notifications.For` in `server/Orchestrator.Hub/Push`.
+- **Interface texts:** written where they are used, in both languages, with `tr('English', 'Português')`.
+
+Known limitations of the platform:
+- There is no limit on the number of agents.
+- The hub keeps the projects and sessions of a PC in memory only: after the hub restarts, a PC that is off appears without them until it connects.
+- The size of the terminal is shared: with two devices on the same session, the last one to resize it decides.
+- The hook starts a .NET process after every tool call of the agent (225 to 700 ms measured).
+- The interface has no automated tests in the repository; it was checked in a real browser, at PC and phone width.
 
 ## Core principle: what stays in the repository and what stays in the Orchestrator
 

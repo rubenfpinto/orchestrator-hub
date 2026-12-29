@@ -1,0 +1,45 @@
+---
+id: 002
+title: Validate with a real agent and a real phone
+status: bloqueada
+priority: alta
+type: feature
+area: Runner
+created: 2026-12-29
+updated: 2026-12-29
+---
+
+## Objectivo
+A task is started, followed and answered from a phone, with Claude Code running on a PC.
+
+## Porquê
+Everything so far was tested with a fake agent (`cmd.exe`) and a fake push service.
+
+## Âmbito
+- Inclui: one real session per flow, corrections of what fails.
+- Não inclui: new features.
+
+## Onde mexer
+- `server/Orchestrator.Runner/Sessions/` (`SessionManager`, `ActivityHook`, `LiveTerminal`).
+- `web/src/pages/Session.tsx`, `web/src/push.ts`, `web/public/sw.js`.
+
+## Abordagem sugerida
+1. Pair a PC and start a free session with a low-cost model.
+2. Check the folder trust dialog, a permission request, the end of a turn, stop and resume.
+3. Send a message of several lines from the message box: it is sent as a bracketed paste followed by Enter after 80 ms.
+4. Install the PWA on the phone (on iPhone, from Add to Home Screen), turn notifications on and tap a notification with the application closed and open.
+5. Measure the hook: `Orchestrator.Runner.exe hook` took 225 to 700 ms and runs after every tool call. If it slows the agent, use an asynchronous hook or a smaller executable.
+
+## Critérios de aceitação
+- [ ] The states change correctly: working, needs attention, waiting.
+- [ ] A permission can be approved from the phone.
+- [ ] The three notification types arrive with the phone locked and open the right session.
+- [ ] Resume continues the same conversation.
+
+## Como verificar
+- Manual test with the user, one flow at a time.
+- `dotnet test server/Orchestrator.Tests` still passes.
+
+## Dependências / riscos / perguntas em aberto
+- **Blocked:** depends on 001 for the phone.
+- Real sessions use the subscription of the user: ask which project to use before starting one.

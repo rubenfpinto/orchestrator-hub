@@ -1,13 +1,85 @@
 # Orchestrator — roadmap
 
-Updated: 2026-11-11. The design is described in [CONTEXT.md](CONTEXT.md).
+Updated: 2026-12-29. The design is described in [CONTEXT.md](CONTEXT.md).
 
 ## Current status
 
-- **Version 1 is functional:** project list, tasks, assignment, launch in the browser or in an external window, resume, profiles, isolated copies, session states and token usage.
+- **Online platform in progress** (branch `platform-dotnet`, folders `server/` and `web/`): .NET 10 hub and runner with a React PWA.
+- **What works:** account with two-factor login, pairing of PCs, projects and tasks, start / resume / stop of agents, terminal on PC and phone, session states, push notifications, first team room.
+- **What was not tested:** a real AI agent, a real phone and push service, the hub on Linux, more than one PC. Everything was tested with a fake agent on one Windows PC.
+- **Hosting decided:** the hub runs on a separate mini PC. Its operating system and the use of Tailscale (recommended) are to be confirmed.
+- **How to continue:** read "Online platform" in [CONTEXT.md](CONTEXT.md#online-platform), then follow the order in "Order of work" below. Each step has a file in [tasks/](tasks/).
+- **Tests of the platform:** 29 pass (`dotnet test server/Orchestrator.Tests`).
+- **Version 1 remains in use** until the platform reaches parity (task 006).
+
+Version 1:
+
 - **Next step:** validate the "Organise the project" mode on further repositories and refine `global/modes/organize.md` with the findings.
 - **Tests:** 27 pass and 1 is skipped (`npm test`).
 - **Start the application:** `iniciar.cmd`. Restart it after each code update.
+
+## Online platform
+
+Goal: control the projects of several PCs from any PC or phone, while the agents and the subscriptions stay on each PC. The architecture is described in [CONTEXT.md](CONTEXT.md#online-platform).
+
+Target workflow: the user opens the hub, chooses a team (PC) and a project, and talks to its manager. The manager divides the work among roles within the limits. The user sees every agent in the team room and can talk to any of them directly.
+
+### Order of work
+
+| Order | Task | Can start |
+|---|---|---|
+| 1 | 001 Hub on the mini PC | After confirming its operating system |
+| 2 | 003 Agents survive a runner restart | Now |
+| 3 | 002 Real agent and phone | After 001 |
+| 4 | 004 Runner installer | Now; best after 003 |
+| 5 | 005 Isolated copies and integration | Now |
+| 6 | 006 Parity with version 1, starting with token usage | Now |
+| 7 | 007 Interface mock-up | Now, with the user |
+| 8 | 008 Chat, 009 Files, 010 Limits, 011 Board | See each task |
+| 9 | 012 Roles, 013 Releases | After 010 and 004 |
+| 10 | 014 Manager | Last |
+
+Tasks marked `por-detalhar` must be detailed with the user before any code is written. When a task is complete, delete its file, tick its item below and update "Current status".
+
+### Decisions taken
+
+- .NET 10 for the hub and the runner, React for the interface. Version 1 (Node.js) is replaced, not extended.
+- One team per PC. Teams do not see each other; only the hub sees all of them.
+- Installable PWA with mandatory two-factor login and push notifications.
+- A role (architect, frontend, developer, tests, documentation, deploy) is a profile of instructions, model and effort, started only when a task needs it. By default one developer and one reviewer work on a task.
+- One manager per project, idle until it receives a message or an agent finishes. It receives summaries, not logs.
+- Limits are enforced by code, not by the agents: per project, per PC and per account.
+- Agents may commit on their own `orch/...` branches. Merge and push still need the approval of the user.
+
+**Stage 1 — Remote access**
+- [x] Hub: account with TOTP and recovery codes, lockout, rate limit, audit log.
+- [x] Pairing of a PC with a one-time code; outbound connection from the runner, with automatic reconnection.
+- [x] Projects, tasks, start, resume and stop of sessions; terminal in the browser with a message box and extra keys for phones.
+- [x] Session states and push notifications (needs attention, finished, failed).
+- [x] First version of the team room (running agents and their state).
+- [ ] Install the hub on the mini PC (001).
+- [ ] Test push on a real phone and a session with a real agent (002).
+- [ ] Move the terminals to a separate process, so that updating or restarting the runner does not stop the agents (003).
+- [ ] Runner installer, with automatic start at Windows login (004).
+- [ ] Isolated copies and integration (005).
+- [ ] Parity with version 1 (006): Organise mode, profiles and login, token usage, model list, registering projects, external window.
+
+**Stage 2 — Chat and files**
+- [ ] Interface mock-up for chat, board and room, approved before it is built (007).
+- [ ] Chat view built from the conversation files of the agent; approve permissions without using the terminal (008).
+- [ ] File explorer, read-only at first, limited to the project folders and without secrets (009).
+- [ ] Passkeys as an alternative to the authenticator code.
+
+**Stage 3 — Limits and board**
+- [ ] Limits and queue per project, PC and account (010).
+- [ ] Task board (011; see Phase 3).
+
+**Stage 4 — Roles**
+- [ ] Roles, reviewer, commits on `orch/...` branches (the rule itself changes in 005), full team room (012).
+- [ ] Release process: one fixed script per project type (tests, version, build, installer, checksum, notes, installation guide), started by a `/release` skill (013).
+
+**Stage 5 — Manager**
+- [ ] Manager per project (014; see Phase 3).
 
 ## Phase 1 — Version 1
 

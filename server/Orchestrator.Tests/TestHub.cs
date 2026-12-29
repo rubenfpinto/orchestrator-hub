@@ -1,0 +1,82 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Extensions.DependencyInjection;
+using Orchestrator.Contracts;
+using Orchestrator.Hub;
+using Orchestrator.Hub.Auth;
+
+namespace Orchestrator.Tests;
+
+/// <summary>Um Hub verdadeiro (Kestrel, SQLite) numa pasta temporária e numa porta livre.</summary>
+public sealed class TestHub : IAsyncDisposable
+{
+    public const string Email = "owner@example.com";
+    public const string Password = "correct horse battery";
+
+    private readonly WebApplication _app;
+    private readonly CookieContainer _cookies = new();
+
+    public string Url { get; }
+    public string Folder { get; }
+    public HttpClient Http { get; }
+    public string TotpKey { get; private set; } = "";
+    public IServiceProvider Services => _app.Services;
+    public string SetupCode => Services.GetRequiredService<SetupCode>().Value;
+
+    private TestHub(WebApplication app, string folder)
+    {
+        (_app, Folder, Url) = (app, folder, app.Urls.First());
+        Http = NewClient(_cookies);
+    }
+
+    public HttpClient NewClient(CookieContainer? cookies = null)
+    {
+        var client = new HttpClient(new HttpClientHandler { CookieContainer = cookies ?? new CookieContainer() }) { BaseAddress = new Uri(Url) };
+        client.DefaultRequestHeaders.Add("Origin", Url);
+        return client;
+    }
+
+    public static async Task<TestHub> Start(int authAttempts = 1000)
+    {
+        var folder = Directory.CreateTempSubdirectory("orchestrator-tests-").FullName;
+        var app = await HubApp.Build(["--Urls=http://127.0.0.1:0", $"--Hub:DataDir={Path.Combine(folder, "hub")}", $"--Hub:AuthAttemptsPerMinute={authAttempts}", "--Logging:LogLevel:Default=Warning"]);
+        await app.StartAsync();
+        return new TestHub(app, folder);
+    }
+
+    public async Task CreateAccount()
+    {
+        var setup = await Http.PostAsJsonAsync("/api/auth/setup", new SetupRequest(SetupCode, Email, Password));
+        setup.EnsureSuccessStatusCode();
+        TotpKey = (await setup.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("key").GetString()!;
+        (await Http.PostAsJsonAsync("/api/auth/setup/confirm", new ConfirmSetupRequest(SetupCode, Totp.Now(TotpKey)))).EnsureSuccessStatusCode();
+    }
+
+    public async Task<PairResponse> PairTeam(string name = "PC-1")
+    {
+        var created = await Http.PostAsync("/api/teams/pairing-codes", null);
+        var code = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()!;
+        var response = await NewClient().PostAsJsonAsync(HubRoutes.Pair, new PairRequest(code, name));
+        response.EnsureSuccessStatusCode();
+        return (await response.Content.ReadFromJsonAsync<PairResponse>())!;
+    }
+
+    public HubConnection BrowserConnection(string? origin = null) => new HubConnectionBuilder()
+        .WithUrl(Url + HubRoutes.App, o =>
+        {
+            o.Cookies = _cookies;
+            o.Headers["Origin"] = origin ?? Url;
+        }).Build();
+
+    public async ValueTask DisposeAsync()
+    {
+        Http.Dispose();
+        await _app.StopAsync();
+        await _app.DisposeAsync();
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        Directory.Delete(Folder, true);
+    }
+}
