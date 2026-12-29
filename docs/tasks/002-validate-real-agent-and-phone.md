@@ -24,7 +24,7 @@ Everything so far was tested with a fake agent (`cmd.exe`) and a fake push servi
 - `web/src/pages/Session.tsx`, `web/src/push.ts`, `web/public/sw.js`.
 
 ## Abordagem sugerida
-1. Pair a PC and start a free session with a low-cost model.
+1. Install the runner on a second PC with the installer, sign out and in again, and confirm that it reconnects. Pair it and start a free session with a low-cost model.
 2. Check the folder trust dialog, a permission request, the end of a turn, stop and resume.
 3. Send a message of several lines from the message box: it is sent as a bracketed paste followed by Enter after 80 ms.
 4. Install the PWA on the phone (on iPhone, from Add to Home Screen), turn notifications on and tap a notification with the application closed and open.

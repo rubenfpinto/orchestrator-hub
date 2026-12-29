@@ -1,5 +1,3 @@
-using System.ComponentModel;
-using System.Diagnostics;
 using System.IO.Pipes;
 using Orchestrator.Contracts;
 
@@ -140,15 +138,7 @@ public sealed class HostConnection(string directory, Action<long, string> onOutp
         _pipe?.Send(new(HostMessageType.Kill));
         for (var end = DateTime.UtcNow + KillTimeout; DateTime.UtcNow < end; await Task.Delay(PollDelay))
             if (!HostFiles.IsAlive(directory)) return;
-        try
-        {
-            using var process = Process.GetProcessById(HostFiles.ReadProcessId(directory));
-            if (HostFiles.IsAlive(directory)) process.Kill();
-        }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException or Win32Exception or IOException)
-        {
-            // Acabou entretanto.
-        }
+        await HostFiles.Kill(directory);
     }
 
     /// <summary>Larga o host sem o parar.</summary>

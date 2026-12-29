@@ -17,7 +17,7 @@ The hub has to be on even when the work PCs are off. The PWA, the notifications 
 
 ## Âmbito
 - Inclui: publishing the hub, automatic start, HTTPS through Tailscale, backup of the data folder, installation guide.
-- Não inclui: the runner installer (task 004); public access from the internet.
+- Não inclui: the runner installer (`deploy/runner/`); public access from the internet.
 
 ## Onde mexer
 - `server/Orchestrator.Hub/appsettings.json` (`Urls`, section `Hub`).

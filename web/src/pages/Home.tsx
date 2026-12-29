@@ -55,8 +55,11 @@ function AddTeam() {
     <div className="stack">
       {code && (
         <div className="card">
-          <p>{tr('On the new PC, in the runner folder, run:', 'No novo PC, na pasta do runner, execute:')}</p>
-          <code className="wrap">Orchestrator.Runner pair {location.origin} {code}</code>
+          <p>{tr('On the new PC, run the runner installer and enter:', 'No novo PC, execute o instalador do runner e introduza:')}</p>
+          <small>{tr('Hub address', 'Endereço do hub')}</small>
+          <code className="wrap">{location.origin}</code>
+          <small>{tr('Code', 'Código')}</small>
+          <code className="wrap">{code}</code>
           <small>{tr('The code works once and expires in a few minutes.', 'O código serve uma vez e expira dentro de minutos.')}</small>
         </div>
       )}

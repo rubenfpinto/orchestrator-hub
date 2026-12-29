@@ -34,6 +34,8 @@ How it works:
 - Each session has its own host process (`Orchestrator.Runner host <session folder>`, code in `Hosting/`), which owns the terminal. Stopping, updating or killing the runner does not stop the agents; on start it reconnects to the hosts through a named pipe restricted to the Windows user.
 - The agent and its children are in a job object of the host: they end together. The host holds `host.lock` open while it lives and writes `exit.json` at the end. A session without either is shown as interrupted, for example after a Windows restart, and can be resumed.
 - Hosts and hooks run from a copy of the program in `program/<version>` in the state folder, so that running agents do not lock the files of the runner. Unused copies are removed.
+- The settings of each PC are in `settings.json` in the state folder, outside the program folder. They override `appsettings.json`; environment variables and the command line override both.
+- The installed runner is started by a scheduled task of the user (`Setup/Autostart.cs`), at login and again within 5 minutes if it stops. It is not a Windows service, because a service does not see the agent logins.
 - A new runner talks to older hosts: in the pipe messages (`HostMessage`), fields and types may only be added.
 - Session states come from the hooks of Claude Code, which run `Orchestrator.Runner hook <session folder>`. They use no tokens.
 - SQLite was chosen because there is one user and one hub process, and it needs no separate server. Access goes through EF Core.
@@ -50,7 +52,8 @@ Build, run and test:
 - Requirements: .NET 10 SDK, Node.js 24, and Windows for the runner and the tests.
 - Interface: `npm install` and `npm run build` in `web/` (before building the hub). Development: `npm run dev`, with the hub running.
 - Hub: `dotnet run --project server/Orchestrator.Hub`, then open `http://localhost:4320`.
-- Runner: set `Runner:DataRoot` in `appsettings.json` (or `Runner__DataRoot`) to the Orchestrator folder; `Orchestrator.Runner pair <hub address> <code>` once; then start it without arguments, in the session of the Windows user that has the agent logins.
+- Runner on a PC: the installer; see [deploy/runner/README.md](../deploy/runner/README.md), which also covers building and testing it.
+- Runner in development: `Orchestrator.Runner setup <Orchestrator folder>` and `Orchestrator.Runner pair <hub address> <code>` once; then start it without arguments, in the session of the Windows user that has the agent logins.
 - Tests: `dotnet test server/Orchestrator.Tests`.
 - New migration: `dotnet tool restore` in `server/`, then `dotnet ef migrations add <Name> -o Data/Migrations` in `server/Orchestrator.Hub`.
 

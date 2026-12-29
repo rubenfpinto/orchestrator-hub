@@ -6,6 +6,7 @@ using Orchestrator.Contracts;
 using Orchestrator.Runner;
 using Orchestrator.Runner.Hosting;
 using Orchestrator.Runner.Sessions;
+using Orchestrator.Runner.Setup;
 using Orchestrator.Runner.Workspace;
 
 namespace Orchestrator.Tests;
@@ -85,7 +86,7 @@ public sealed class RunnerProcess : IDisposable
     public RunnerProcess(RunnerOptions options)
     {
         var start = new ProcessStartInfo(Path.Combine(TestRunner.ProgramDir, "Orchestrator.Runner.exe")) { UseShellExecute = false, CreateNoWindow = true };
-        start.Environment["Runner__DataRoot"] = options.DataRoot;
+        LocalDataSetup.SaveDataRoot(options.SettingsFile, options.DataRoot);
         start.Environment["Runner__StateDir"] = options.StateDir;
         start.Environment["Runner__ActivityPollMilliseconds"] = "100";
         _process = Process.Start(start)!;

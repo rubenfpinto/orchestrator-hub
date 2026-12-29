@@ -5,11 +5,11 @@ Updated: 2026-12-29. The design is described in [CONTEXT.md](CONTEXT.md).
 ## Current status
 
 - **Online platform in progress** (branch `platform-dotnet`, folders `server/` and `web/`): .NET 10 hub and runner with a React PWA.
-- **What works:** account with two-factor login, pairing of PCs, projects and tasks, start / resume / stop of agents, agents that survive a restart of the runner, terminal on PC and phone, session states, push notifications, first team room.
-- **What was not tested:** a real AI agent, a real phone and push service, the hub on Linux, more than one PC. Everything was tested with a fake agent on one Windows PC.
+- **What works:** account with two-factor login, pairing of PCs, projects and tasks, start / resume / stop of agents, agents that survive a restart of the runner, terminal on PC and phone, session states, push notifications, first team room, runner installer.
+- **What was not tested:** a real AI agent, a real phone and push service, the hub on Linux, more than one PC, the runner installer on a clean PC and after a real Windows login. Everything was tested with a fake agent on one Windows PC.
 - **Hosting decided:** the hub runs on a separate mini PC with Linux, reached through Tailscale. It is installed at the end, by decision of the user.
 - **How to continue:** read "Online platform" in [CONTEXT.md](CONTEXT.md#online-platform), then follow the order in "Order of work" below. Each step has a file in [tasks/](tasks/).
-- **Tests of the platform:** 32 pass (`dotnet test server/Orchestrator.Tests`).
+- **Tests of the platform:** 35 pass and 1 is skipped (`dotnet test server/Orchestrator.Tests`). The skipped one installs, updates and uninstalls the runner; see [deploy/runner/README.md](../deploy/runner/README.md).
 - **Version 1 remains in use** until the platform reaches parity (task 006).
 
 Version 1:
@@ -28,15 +28,14 @@ Target workflow: the user opens the hub, chooses a team (PC) and a project, and 
 
 | Order | Task | Can start |
 |---|---|---|
-| 1 | 004 Runner installer | Now |
-| 2 | 005 Isolated copies and integration | Now |
-| 3 | 006 Parity with version 1, starting with token usage | Now |
-| 4 | 007 Interface mock-up | Now, with the user |
-| 5 | 008 Chat, 009 Files, 010 Limits, 011 Board | See each task |
-| 6 | 012 Roles, 013 Releases | After 010 and 004 |
-| 7 | 014 Manager | After 012 |
-| 8 | 001 Hub on the mini PC | At the end, by decision of the user |
-| 9 | 002 Real agent and phone | After 001; the part without the phone can be done earlier |
+| 1 | 005 Isolated copies and integration | Now |
+| 2 | 006 Parity with version 1, starting with token usage | Now |
+| 3 | 007 Interface mock-up | Now, with the user |
+| 4 | 008 Chat, 009 Files, 010 Limits, 011 Board | See each task |
+| 5 | 012 Roles, 013 Releases | 012 after 010; 013 after 001 |
+| 6 | 014 Manager | After 012 |
+| 7 | 001 Hub on the mini PC | At the end, by decision of the user |
+| 8 | 002 Real agent and phone | After 001; the part without the phone can be done earlier |
 
 Tasks marked `por-detalhar` must be detailed with the user before any code is written. When a task is complete, delete its file, tick its item below and update "Current status".
 
@@ -59,7 +58,7 @@ Tasks marked `por-detalhar` must be detailed with the user before any code is wr
 - [ ] Install the hub on the mini PC (001).
 - [ ] Test push on a real phone and a session with a real agent (002).
 - [x] Terminals in a separate process, so that updating or restarting the runner does not stop the agents.
-- [ ] Runner installer, with automatic start at Windows login (004).
+- [x] Runner installer (Inno Setup), with automatic start at Windows login.
 - [ ] Isolated copies and integration (005).
 - [ ] Parity with version 1 (006): Organise mode, profiles and login, token usage, model list, registering projects, external window.
 

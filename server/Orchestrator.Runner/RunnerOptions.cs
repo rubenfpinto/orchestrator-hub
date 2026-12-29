@@ -18,10 +18,18 @@ public sealed class RunnerOptions
     /// <summary>Quantas sessões, das mais recentes, se mostram no Hub.</summary>
     public int SessionHistory { get; set; } = 50;
 
+    /// <summary>Nome da tarefa agendada que arranca o runner com o Windows.</summary>
+    public string TaskName { get; set; } = "Orchestrator Runner";
+    public long LogMaxBytes { get; set; } = 5 * 1024 * 1024;
+
     public string ResolvedStateDir => StateDir.Length > 0
         ? Path.GetFullPath(StateDir)
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Orchestrator", "Runner");
 
+    /// <summary>Definições deste PC, com o mesmo formato do appsettings.json.</summary>
+    public string SettingsFile => Path.Combine(ResolvedStateDir, "settings.json");
+    public string LogFile => Path.Combine(ResolvedStateDir, "runner.log");
+    public string LockFile => Path.Combine(ResolvedStateDir, "runner.lock");
     public string SessionsDir => Path.Combine(ResolvedStateDir, "sessions");
 }
 

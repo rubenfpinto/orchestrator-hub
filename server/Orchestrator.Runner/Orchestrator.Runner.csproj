@@ -3,6 +3,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Version>0.1.0</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
@@ -15,5 +16,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Orchestrator.Contracts\Orchestrator.Contracts.csproj" />
+  </ItemGroup>
+
+  <!-- Templates of the local data, used by "setup" -->
+  <ItemGroup>
+    <None Include="..\..\examples\**" LinkBase="examples" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
