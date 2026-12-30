@@ -47,5 +47,5 @@ The hub has to be on even when the work PCs are off. The PWA, the notifications 
 ## Dependências / riscos / perguntas em aberto
 - Decided on 2026-12-29: the mini PC runs Linux and is reached through Tailscale. The distribution is to be asked at installation time. The hub has only been run on Windows until now.
 - **Blocked by decision of the user:** the installation is done at the end, after the other tasks.
-- The home connection uses CGNAT, which is not a problem because every connection is outbound.
+- A connection behind CGNAT is not a problem, because every connection is outbound.
 - On Linux the data protection keys in `data/keys` are not encrypted at rest: restrict the folder permissions.

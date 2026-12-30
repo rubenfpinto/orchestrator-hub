@@ -1,12 +1,67 @@
 # Orchestrator
 
-Orchestrator is a local web application for managing development projects and launching AI coding agents (command-line tools such as Claude Code, Codex and Antigravity) on their tasks.
+Orchestrator manages development projects and launches AI coding agents (command-line tools such as Claude Code, Codex and Antigravity) on their tasks. The agents run on your own PCs, with your own accounts.
 
-For each registered project it shows the project context, the roadmap and the pending tasks, all read from the project repository. Each task can be assigned an agent, an account profile, a model and an effort level. The agent is then started in a real terminal, either inside the browser or in an external console window, and its session can be resumed later.
+For each registered project it shows the project context, the roadmap and the pending tasks, all read from the project repository. The instructions given to the agents (rules, working modes, roles and the task template) are kept in the Orchestrator rather than in the project repositories.
 
-The instructions given to the agents (rules, working modes and the task template) are kept in the Orchestrator rather than in the project repositories. The repositories therefore contain only project material: `README.md`, `CONTEXT.md`, `ROADMAP.md` and one file per pending task.
+The repository contains two applications:
 
-## Features
+| | Folders | State |
+|---|---|---|
+| **Online platform** | `server/`, `web/`, `deploy/` | In development. Works on one Windows PC; see the limits below. |
+| **Version 1** | `src/`, `public/` | Complete, for one PC. It will be removed when the platform replaces it. |
+
+## Online platform
+
+```
+Browser / phone (PWA) --> Hub (one) <-- outbound connection -- Runner (one per PC) --> agents, repositories, logins
+```
+
+The hub (.NET 10) serves the interface (React) and relays between the browser and the PCs. The runner (.NET 10, Windows) is installed on each PC and starts the agents. Code, credentials and conversations are not stored in the hub.
+
+- Account with two-factor login, and pairing of each PC with a one-time code.
+- Task board with one branch per task, review by an agent and completion with a merge. The platform never pushes.
+- Conversation with each agent; permission requests and questions are answered in the hub. The terminal is always available.
+- Roles (developer, reviewer, architect, ...) with their own instructions, model and tools.
+- Manager per project, which proposes a plan and starts the agents only after it is approved.
+- Limits per PC, project and account, with a queue. Token usage per project, role and day (Claude Code).
+- Changes and files of each project, read-only.
+- Interface in English and Portuguese.
+
+### Current limits
+
+- Tested with real agents only with Claude Code, on one PC. The manager works only with Claude Code.
+- Not yet tested: the hub on Linux, notifications on a real phone, and several PCs.
+- The hub has no installer yet. It listens on `127.0.0.1` and needs an HTTPS proxy to be used from other devices. **Do not expose it to the internet:** whoever controls the hub can start agents on the paired PCs.
+
+### Try it on one PC
+
+Requirements: Windows 10 (1809) or 11, .NET 10 SDK, Node.js 24, Git and at least one supported agent installed.
+
+```
+git clone https://github.com/rubenfpinto/orchestrator-hub.git
+cd orchestrator-hub/web
+npm install
+npm run build
+cd ..
+dotnet run --project server/Orchestrator.Hub
+```
+
+Open `http://127.0.0.1:4320` and create the account with the setup code written in the console. Choose **Add PC** and, in another console, use the code it shows:
+
+```
+dotnet run --project server/Orchestrator.Runner -- setup <full path of a folder for the local data>
+dotnet run --project server/Orchestrator.Runner -- pair http://127.0.0.1:4320 <code>
+dotnet run --project server/Orchestrator.Runner
+```
+
+The installer of the runner is described in [deploy/runner/README.md](deploy/runner/README.md). The architecture is in [docs/CONTEXT.md](docs/CONTEXT.md#online-platform) and the planned work in [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Version 1
+
+A local web application for a single PC. Each task is assigned an agent, an account profile, a model and an effort level, and the agent is started in a real terminal, in the browser or in an external window.
+
+### Features
 
 - Project list with context, roadmap and paginated task list, read from each repository (`docs/` or the repository root).
 - Per-task assignment of agent, profile, model, effort and launch location, remembered for the next launch.
@@ -18,29 +73,29 @@ The instructions given to the agents (rules, working modes and the task template
 - "Detail" mode, which turns a rough task into a task ready for execution, and "Organise" mode, which brings a repository into the expected document format.
 - Interface in English and Portuguese, selected in the sidebar.
 
-## Requirements
+### Requirements
 
 - Windows 10 or 11.
 - Node.js 24 or later.
 - At least one supported agent installed and available in `PATH` (`claude`, `codex` or `agy`).
 - Git, for the isolated copies and the repository status.
 
-## Installation
+### Installation
 
 ```
-git clone <repository URL>
-cd Orchestrator
+git clone https://github.com/rubenfpinto/orchestrator-hub.git
+cd orchestrator-hub
 npm install
 ```
 
-## Running
+### Running
 
 - Double-click `iniciar.cmd`, which starts the server and opens the browser, or
 - run `npm start` and open `http://127.0.0.1:4317/`.
 
 On the first start, the local data files listed below are created from `examples/`. Existing files are never overwritten.
 
-## Local data
+### Local data
 
 The following files and folders are personal data. They live in the Orchestrator folder, are excluded from git and must never be committed:
 
@@ -55,20 +110,14 @@ The following files and folders are personal data. They live in the Orchestrator
 
 When `devRoot` is not set, the folder that contains the Orchestrator is used as the projects folder.
 
-## Security
+### Security
 
 The server listens only on `127.0.0.1`. Because it starts processes with the permissions of the current user, it rejects requests with an unexpected `Host` header (protection against DNS rebinding) and accepts state changes and terminal connections only from its own page (`Origin` check).
 
-## Online platform (in development)
-
-The `server/` and `web/` folders contain the next version: a hub in .NET 10 with a React PWA, which controls the projects of several PCs from any browser or phone, and a runner that is installed on each PC. The agents and their logins stay on the PCs. See [docs/CONTEXT.md](docs/CONTEXT.md#online-platform).
-
 ## Development
 
-- Type check: `npm run check`
-- Tests: `npm test`
-
-The code runs directly on Node.js 24 (type stripping), without a build step. Technical details are given in [docs/CONTEXT.md](docs/CONTEXT.md), and planned work in [docs/ROADMAP.md](docs/ROADMAP.md).
+- Platform: `dotnet test server/Orchestrator.Tests` (Windows; uses a fake agent).
+- Version 1: `npm run check` (types) and `npm test`. The code runs directly on Node.js 24, without a build step.
 
 ## Licence
 

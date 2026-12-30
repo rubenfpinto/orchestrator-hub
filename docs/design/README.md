@@ -4,12 +4,12 @@ Updated: 2026-12-29
 
 **Chosen style: Dovetail**, selected after comparing two directions in a mock-up. It is applied in `public/style.css`.
 
-The references were taken from [Refero Styles](https://styles.refero.design/). They are used only as a visual language (colours, typography, spacing, shape), without reproducing any brand.
+The references were taken from [Refero Styles](https://styles.refero.design/). They are used only as a visual language (colours, typography, spacing, shape), without reproducing any brand. The references themselves are not in the repository.
 
-| File | Style | Summary |
-|---|---|---|
-| [style-dovetail.md](style-dovetail.md) | Dovetail | Near-black (`#0a0a0a`, cards `#141414`), white text, a single blue-violet accent (`#6798ff`). No shadows, compact density, Inter with JetBrains Mono for labels. Console-like. |
-| [style-superlist.md](style-superlist.md) | Superlist | Aubergine background (`#181824`, cards `#26253b`), coral accent (`#ff4a36`). Warmer and more product-like, large headings, comfortable density. Its heading fonts are commercial; the file suggests substitutes (Inter Tight, General Sans). |
+| Style | Summary |
+|---|---|
+| Dovetail | Near-black (`#0a0a0a`, cards `#141414`), white text, a single blue-violet accent (`#6798ff`). No shadows, compact density, Inter with JetBrains Mono for labels. Console-like. |
+| Superlist | Aubergine background (`#181824`, cards `#26253b`), coral accent (`#ff4a36`). Warmer and more product-like, large headings, comfortable density. Its heading fonts are commercial. |
 
 ## Application notes
 
