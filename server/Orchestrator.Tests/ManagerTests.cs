@@ -109,7 +109,7 @@ public sealed class ManagerTests
 
         public async Task<(string Text, bool Failed)> Tool(string name, object? arguments = null)
         {
-            var start = new ProcessStartInfo(Path.Combine(TestRunner.ProgramDir, "Orchestrator.Runner.exe"), [ManagerServer.Command, DirectoryOf(Manager.Id)])
+            var start = new ProcessStartInfo(TestRunner.Program, [ManagerServer.Command, DirectoryOf(Manager.Id)])
                 { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, StandardOutputEncoding = System.Text.Encoding.UTF8, StandardInputEncoding = new System.Text.UTF8Encoding(false) };
             using var process = Process.Start(start)!;
             async Task Send(object message) => await process.StandardInput.WriteAsync(JsonSerializer.Serialize(message) + "\n");

@@ -129,8 +129,8 @@ public sealed partial class LocalData(RunnerOptions options)
     /// <summary>Variáveis de ambiente de um agente: as do runner sem as da envRemove, mais a pasta de login do perfil.</summary>
     public Dictionary<string, string> BuildEnvironment(AgentDefinition agent, AgentProfile profile)
     {
-        var remove = Settings().EnvRemove.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var remove = Settings().EnvRemove.ToHashSet(PathRules.Variables);
+        var environment = new Dictionary<string, string>(PathRules.Variables);
         foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables())
             if (!remove.Contains((string)e.Key)) environment[(string)e.Key] = (string?)e.Value ?? "";
         if (ConfigDir(profile) is { } configDir)
@@ -226,7 +226,7 @@ public sealed partial class LocalData(RunnerOptions options)
         var root = new DirectoryInfo(ProjectsRoot() ?? throw new CommandException(ErrorCodes.ProjectFolderMissing));
         if (!root.Exists) throw new CommandException(ErrorCodes.ProjectFolderMissing);
         var projects = Projects();
-        var registered = projects.Select(p => FullPath(p.RepoPath)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var registered = projects.Select(p => FullPath(p.RepoPath)).ToHashSet(PathRules.Comparer);
         return root.EnumerateDirectories("*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System })
             .Where(d => IsSafeName(d.Name) && d.Name[0] is not ('.' or '_') && !registered.Contains(FullPath(d.FullName))
                 && !projects.Any(p => p.Id.Equals(d.Name, StringComparison.OrdinalIgnoreCase))
@@ -245,7 +245,7 @@ public sealed partial class LocalData(RunnerOptions options)
         lock (_writeLock)
         {
             if (!IsSafeName(folder)) throw new CommandException(ErrorCodes.InvalidRequest);
-            if (File.Exists(Path.Combine(ProjectDir(folder), "project.json"))) throw new CommandException(ErrorCodes.ProjectExists, folder);
+            if (Projects().Any(p => p.Id.Equals(folder, StringComparison.OrdinalIgnoreCase))) throw new CommandException(ErrorCodes.ProjectExists, folder);
             if (ProjectFolders().FirstOrDefault(f => f.Equals(folder, StringComparison.OrdinalIgnoreCase)) is not { } name)
                 throw new CommandException(ErrorCodes.ProjectFolderMissing, folder);
             var agents = Agents();

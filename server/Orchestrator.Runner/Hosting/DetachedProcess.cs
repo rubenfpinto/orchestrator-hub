@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
+using Orchestrator.Runner.Terminal;
 
 namespace Orchestrator.Runner.Hosting;
 
@@ -14,7 +16,17 @@ public static class DetachedProcess
     private const uint UnicodeEnvironment = 0x400, BreakawayFromJob = 0x1000000, NoWindow = 0x8000000;
     private const int AccessDenied = 5;
 
-    public static unsafe void Start(string commandLine, string workingDirectory, IReadOnlyDictionary<string, string> environment)
+    /// <summary>A shell acaba logo e o processo fica sem pai: ninguém tem de o recolher quando acabar.</summary>
+    private const string LaunchAndLeave = "\"$0\" \"$@\" </dev/null >/dev/null 2>&1 &";
+
+    public static void Start(IReadOnlyList<string> command, string workingDirectory, IReadOnlyDictionary<string, string> environment)
+    {
+        if (OperatingSystem.IsWindows()) StartOnWindows(CommandLine.Join(command), workingDirectory, environment);
+        else UnixProcess.Wait(UnixProcess.Spawn([UnixProcess.Shell, "-c", LaunchAndLeave, .. command], workingDirectory, environment));
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static unsafe void StartOnWindows(string commandLine, string workingDirectory, IReadOnlyDictionary<string, string> environment)
     {
         var startup = new StartupInfo { Size = sizeof(StartupInfo) };
         ProcessInformation info;

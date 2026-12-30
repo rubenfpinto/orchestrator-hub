@@ -40,6 +40,8 @@ public sealed class TestRunner : IAsyncDisposable
     public static string ProgramDir { get; } =
         AppContext.BaseDirectory.Replace("Orchestrator.Tests", "Orchestrator.Runner");
 
+    public static string Program { get; } = Path.Combine(ProgramDir, HostProgram.ExecutableName);
+
     public static async Task<TestRunner> Start(TestHub hub, PairResponse team, RunnerOptions? options = null)
     {
         var runner = new TestRunner(options ?? WriteLocalData(hub), new Pairing(hub.Url, team.TeamId, team.Token));
@@ -47,7 +49,7 @@ public sealed class TestRunner : IAsyncDisposable
         return runner;
     }
 
-    /// <summary>Dados locais com um projecto e um agente a fingir (cmd.exe).</summary>
+    /// <summary>Dados locais com um projecto e um agente a fingir (a shell).</summary>
     public static RunnerOptions WriteLocalData(TestHub hub)
     {
         var root = Path.Combine(hub.Folder, "local");
@@ -69,9 +71,9 @@ public sealed class TestRunner : IAsyncDisposable
             {
                 fake = new
                 {
-                    label = "Fake", command = "cmd", systemPrompt = "firstMessage", sessionId = "preset", usage = "claude-transcript",
-                    args = new { launch = new[] { new[] { "/k", "echo ready-%ORCH_TEST_SECRET%-%FAKE_HOME%" } }, resume = new[] { new[] { "/k", "echo resumed" } },
-                        login = new[] { new[] { "/k", "echo login-%FAKE_HOME%" } }, status = new[] { new[] { "/c", "type", @"%FAKE_HOME%\account.json" } } },
+                    label = "Fake", command = TestShell.Command, systemPrompt = "firstMessage", sessionId = "preset", usage = "claude-transcript",
+                    args = new { launch = new[] { TestShell.Start("ready", "ORCH_TEST_SECRET", "FAKE_HOME") }, resume = new[] { TestShell.Start("resumed") },
+                        login = new[] { TestShell.Start("login", variable: "FAKE_HOME") }, status = new[] { TestShell.Show("FAKE_HOME", "account.json") } },
                     notes = "kept as it is: ação",
                     configDirEnv = "FAKE_HOME",
                     profiles = new { @default = new { label = "Default", configDir = "profile-a" } },
@@ -96,7 +98,7 @@ public sealed class RunnerProcess : IDisposable
 
     public RunnerProcess(RunnerOptions options)
     {
-        var start = new ProcessStartInfo(Path.Combine(TestRunner.ProgramDir, "Orchestrator.Runner.exe")) { UseShellExecute = false, CreateNoWindow = true };
+        var start = new ProcessStartInfo(TestRunner.Program) { UseShellExecute = false, CreateNoWindow = true };
         LocalDataSetup.SaveDataRoot(options.SettingsFile, options.DataRoot);
         start.Environment["Runner__StateDir"] = options.StateDir;
         start.Environment["Runner__ActivityPollMilliseconds"] = "100";

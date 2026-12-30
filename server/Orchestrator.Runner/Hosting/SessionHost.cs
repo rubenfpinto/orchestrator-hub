@@ -6,7 +6,7 @@ namespace Orchestrator.Runner.Hosting;
 
 /// <summary>
 /// O processo "Orchestrator.Runner host {pasta}": tem o terminal de uma sessão e sobrevive ao runner.
-/// O runner liga-se por um pipe a que só a conta Windows actual tem acesso.
+/// O runner liga-se por um pipe a que só a conta actual tem acesso.
 /// </summary>
 public sealed class SessionHost(string directory)
 {
@@ -20,6 +20,7 @@ public sealed class SessionHost(string directory)
     public async Task<int> Run()
     {
         using var alive = HostFiles.Lock(directory);
+        using var program = HostProgram.Use(AppContext.BaseDirectory);
         NamedPipeServerStream first;
         using (var timeout = new CancellationTokenSource(FirstConnectionTimeout))
         {
@@ -38,7 +39,7 @@ public sealed class SessionHost(string directory)
         try
         {
             var launch = HostFiles.ReadLaunch(directory);
-            var terminal = PseudoTerminal.Start(launch.CommandLine, launch.WorkingDirectory, launch.Columns, launch.Rows);
+            var terminal = PseudoTerminal.Start(launch);
             using var live = new LiveTerminal(terminal, directory, (seq, text) => _pipe?.Send(new(HostMessageType.Output, text, seq)));
             _ = Serve(first, live, stopping.Token);
             exit = new HostExit(await live.Run(), DateTimeOffset.UtcNow);

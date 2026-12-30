@@ -112,9 +112,9 @@ public sealed class UnitTests
         try
         {
             File.WriteAllText(file, string.Concat(Enumerable.Range(0, 100).Select(i => Line("user", $"m{i} é"))));
-            var last = ClaudeChat.Last(file, @"C:\repo");
+            var last = ClaudeChat.Last(file, TestShell.Local(@"C:\repo"));
             Assert.Equal((60, "m40 é", "m99 é", true, new FileInfo(file).Length), (last.Items.Count, last.Items[0].Text, last.Items[^1].Text, last.HasEarlier, last.End));
-            var earlier = ClaudeChat.Last(file, @"C:\repo", last.Start);
+            var earlier = ClaudeChat.Last(file, TestShell.Local(@"C:\repo"), last.Start);
             Assert.Equal((40, "m0 é", "m39 é", false, last.Start), (earlier.Items.Count, earlier.Items[0].Text, earlier.Items[^1].Text, earlier.HasEarlier, earlier.End));
 
             // Só o que é novo; uma linha a meio fica para a próxima. Uma linha enorme não esconde o resto.
@@ -122,12 +122,12 @@ public sealed class UnitTests
             var answer = Line("assistant", new object[] { new { type = "thinking", thinking = "secret" }, new { type = "text", text = " Olá " }, new { type = "tool_use", id = "t1", name = "Bash", input = new { command = "git status\nls" } } });
             File.AppendAllText(file, Line("assistant", "No response requested.").Replace("\"message\":{", "\"message\":{\"model\":\"<synthetic>\",") + Line("user", "side", new { isSidechain = true }) + Line("user", "meta", new { isMeta = true }) + Line("user", "<command-name>/x</command-name>") + "broken \"message\"\n" + answer
                 + Line("user", new object[] { new { type = "tool_result", tool_use_id = "t1", is_error = true, content = new[] { new { type = "text", text = new string('x', 400_000) } } } }) + Line("user", "[Request interrupted by user]") + "{\"type\":\"user\",\"message\"");
-            var news = ClaudeChat.After(file, @"C:\repo", end)!;
+            var news = ClaudeChat.After(file, TestShell.Local(@"C:\repo"), end)!;
             Assert.Equal([(ChatRole.Agent, "Olá"), (ChatRole.Tool, "git status"), (ChatRole.Interrupted, "")], news.Items.Select(i => (i.Role, i.Text)));
             Assert.True(news.Results is [{ ToolId: "t1", Failed: true, Text.Length: < 5000 }]);
             Assert.DoesNotContain("secret", JsonSerializer.Serialize(news));
-            Assert.Empty(ClaudeChat.After(file, @"C:\repo", news.End)!.Items);
-            Assert.Equal(60, ClaudeChat.Last(file, @"C:\repo").Items.Count);
+            Assert.Empty(ClaudeChat.After(file, TestShell.Local(@"C:\repo"), news.End)!.Items);
+            Assert.Equal(60, ClaudeChat.Last(file, TestShell.Local(@"C:\repo")).Items.Count);
 
             // Uma recusa no terminal só se vê aqui; o resultado de uma chamada igual, mais antiga, não conta.
             bool Closed(string command, int seconds) => ClaudeChat.HasResult(file, "Bash", JsonSerializer.SerializeToElement(new { command }), DateTimeOffset.Now.AddSeconds(seconds));
@@ -135,9 +135,9 @@ public sealed class UnitTests
 
             // Outra conversa no mesmo ficheiro, e nenhuma.
             File.WriteAllText(file, Line("user", "new"));
-            Assert.Null(ClaudeChat.After(file, @"C:\repo", news.End));
+            Assert.Null(ClaudeChat.After(file, TestShell.Local(@"C:\repo"), news.End));
             File.Delete(file);
-            Assert.Empty(ClaudeChat.Last(file, @"C:\repo").Items);
+            Assert.Empty(ClaudeChat.Last(file, TestShell.Local(@"C:\repo")).Items);
         }
         finally
         {
@@ -152,12 +152,12 @@ public sealed class UnitTests
     {
         const string rule = """{ "type": "addRules", "behavior": "allow", "destination": "localSettings", "rules": [{ "toolName": "Bash", "ruleContent": "npm *" }] }""";
         var bash = Request($$"""{ "tool_name": "Bash", "tool_input": { "description": "Install", "command": "npm i\nrm x", "run_in_background": true }, "permission_suggestions": [{{rule}}, { "type": "setMode", "mode": "bypassPermissions", "destination": "session" }] }""");
-        var shown = AgentRequests.Describe(bash, @"C:\repo");
+        var shown = AgentRequests.Describe(bash, TestShell.Local(@"C:\repo"));
         Assert.Equal([RequestPartKind.Command, RequestPartKind.Description, RequestPartKind.Other], shown.Parts.Select(p => p.Kind));
         Assert.Equal("npm i\nrm x", shown.Parts[0].Text);
         Assert.Contains("run_in_background", shown.Parts[2].Text);
         Assert.Equal(["Bash(npm *)"], shown.SessionRules);
-        Assert.Equal("Bash: npm i rm x", AgentRequests.Summary(bash, @"C:\repo"));
+        Assert.Equal("Bash: npm i rm x", AgentRequests.Summary(bash, TestShell.Local(@"C:\repo")));
 
         static JsonNode Decision(StoredRequest request, RequestAnswer answer) => JsonNode.Parse(AgentRequests.Decide(request, answer))!["hookSpecificOutput"]!["decision"]!;
         Assert.Equal("""{"behavior":"allow"}""", Decision(bash, new(RequestChoice.AllowOnce)).ToJsonString());
@@ -168,13 +168,13 @@ public sealed class UnitTests
         Assert.True((bool)Decision(bash, new(RequestChoice.Refuse))["interrupt"]!);
 
         // Onde corre, se o agente mudou de pasta; e os resumos, que vão nas notificações, sem o caminho do PC.
-        string? Folder(string cwd) => AgentRequests.Describe(Request(JsonSerializer.Serialize(new { tool_name = "Bash", cwd, tool_input = new { command = "ls" } })), @"C:\repo").Folder;
-        Assert.Equal((null, "web", @"C:\other"), (Folder(@"C:\repo"), Folder(@"C:\repo\web"), Folder(@"C:\other")));
-        Assert.Equal(@"Write: src\a.ts", AgentRequests.Summary(Request(JsonSerializer.Serialize(new { tool_name = "Write", tool_input = new { file_path = @"C:\repo\src\a.ts" } })), @"C:\repo"));
+        string? Folder(string cwd) => AgentRequests.Describe(Request(JsonSerializer.Serialize(new { tool_name = "Bash", cwd, tool_input = new { command = "ls" } })), TestShell.Local(@"C:\repo")).Folder;
+        Assert.Equal((null, "web", TestShell.Local(@"C:\other")), (Folder(TestShell.Local(@"C:\repo")), Folder(TestShell.Local(@"C:\repo\web")), Folder(TestShell.Local(@"C:\other"))));
+        Assert.Equal(TestShell.Local(@"Write: src\a.ts"), AgentRequests.Summary(Request(JsonSerializer.Serialize(new { tool_name = "Write", tool_input = new { file_path = TestShell.Local(@"C:\repo\src\a.ts") } })), TestShell.Local(@"C:\repo")));
 
         // Um ficheiro fora da pasta de trabalho aparece com o caminho inteiro.
-        string File(string path) => AgentRequests.Describe(Request(JsonSerializer.Serialize(new { tool_name = "Write", tool_input = new { file_path = path, content = "x" } })), @"C:\repo").Parts[0].Text;
-        Assert.Equal((@"src\a.ts", @"C:\other\a.ts"), (File(@"C:\repo\src\a.ts"), File(@"C:\other\a.ts")));
+        string File(string path) => AgentRequests.Describe(Request(JsonSerializer.Serialize(new { tool_name = "Write", tool_input = new { file_path = path, content = "x" } })), TestShell.Local(@"C:\repo")).Parts[0].Text;
+        Assert.Equal((TestShell.Local(@"src\a.ts"), TestShell.Local(@"C:\other\a.ts")), (File(TestShell.Local(@"C:\repo\src\a.ts")), File(TestShell.Local(@"C:\other\a.ts"))));
 
         var plan = AgentRequests.Describe(Request("""{ "tool_name": "ExitPlanMode", "tool_input": { "plan": "- Step", "planFilePath": "C:\\\\plans\\\\a.md" } }"""), "");
         Assert.Equal((RequestKind.Plan, "- Step"), (plan.Kind, Assert.Single(plan.Parts).Text));
@@ -199,8 +199,8 @@ public sealed class UnitTests
         var root = Directory.CreateTempSubdirectory("orchestrator-usage-").FullName;
         try
         {
-            var file = ClaudeUsage.ConversationFile(root, @"C:\Dev\My project", "abc");
-            Assert.Equal(Path.Combine(root, "projects", "C--Dev-My-project", "abc.jsonl"), file);
+            var file = ClaudeUsage.ConversationFile(root, TestShell.Local(@"C:\Dev\My project"), "abc");
+            Assert.Equal(Path.Combine(root, "projects", OperatingSystem.IsWindows() ? "C--Dev-My-project" : "-Dev-My-project", "abc.jsonl"), file);
             var (now, yesterday) = (DateTimeOffset.Now, DateTimeOffset.Now.AddDays(-1));
             var subagent = Path.Combine(Path.GetDirectoryName(file)!, "abc", "subagents", "agent-x.jsonl");
             Directory.CreateDirectory(Path.GetDirectoryName(subagent)!);
@@ -241,14 +241,14 @@ public sealed class UnitTests
                 File.WriteAllText(path, text);
             }
             var args = """{ "launch": [], "resume": [], "login": [] }""";
-            var status = """{ "launch": [], "resume": [], "login": [], "status": [["/c", "type", "%HOME_DIR%\\\\account.json"]] }""";
+            var status = $$"""{ "launch": [], "resume": [], "login": [], "status": [{{JsonSerializer.Serialize(TestShell.Show("HOME_DIR", "account.json"))}}] }""";
             Write("settings.json", """{ "envRemove": ["ANTHROPIC_MODEL"] }""");
             Write("projects/demo/project.json", JsonSerializer.Serialize(new { name = "Demo", repoPath = Path.Combine(root, "repo") }));
             Write("listed.txt", "m-one\tModel One\r\nnoise\r\nm-two\tModel Two\r\n");
             Write("agents.json", $$"""
                 { "agents": {
-                  "claude": { "command": "cmd", "configDirEnv": "HOME_DIR", "models": ["listed"], "efforts": ["low"], "usage": "claude-transcript", "args": {{status}}, "profiles": { "a": { "label": "A", "configDir": "login" }, "empty": { "label": "E", "configDir": "none" } } },
-                  "probed": { "command": "cmd", "efforts": ["low"], "probe": { "args": ["/c", "type", "listed.txt"], "notLoggedIn": "sign in" }, "args": {{args}}, "profiles": { "p": { "label": "P" } } }
+                  "claude": { "command": "{{TestShell.Command}}", "configDirEnv": "HOME_DIR", "models": ["listed"], "efforts": ["low"], "usage": "claude-transcript", "args": {{status}}, "profiles": { "a": { "label": "A", "configDir": "login" }, "empty": { "label": "E", "configDir": "none" } } },
+                  "probed": { "command": "{{TestShell.Command}}", "efforts": ["low"], "probe": { "args": {{JsonSerializer.Serialize(TestShell.Show("listed.txt"))}}, "notLoggedIn": "sign in" }, "args": {{args}}, "profiles": { "p": { "label": "P" } } }
                 } }
                 """);
             Write("login/account.json", """{ "loggedIn": true, "orgId": "org-1" }""");

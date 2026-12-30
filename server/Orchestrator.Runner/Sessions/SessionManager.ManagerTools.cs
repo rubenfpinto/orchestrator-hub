@@ -285,10 +285,10 @@ public sealed partial class SessionManager
     {
         const int max = 50;
         var name = new StringBuilder();
-        foreach (var c in title.ToLowerInvariant().Normalize(NormalizationForm.FormD))
+        foreach (var c in PlainText.Simplify(title))
         {
             if (char.IsAsciiLetterOrDigit(c)) name.Append(c);
-            else if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark && name.Length > 0 && name[^1] != '-') name.Append('-');
+            else if (name.Length > 0 && name[^1] != '-') name.Append('-');
         }
         var text = name.ToString();
         return (text.Length > max ? text[..max] : text).Trim('-') is { Length: > 0 } result ? result : "task";

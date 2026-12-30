@@ -19,7 +19,8 @@ public sealed record TeamView(
     int AgentLimit,
     IReadOnlyList<DailyUsage> UsageBefore,
     int LaunchDelaySeconds,
-    IReadOnlyList<RoleInfo> Roles);
+    IReadOnlyList<RoleInfo> Roles,
+    string? System);
 
 /// <summary>Estado em memória de cada PC: a ligação actual e o último retrato que enviou.</summary>
 public sealed class TeamRegistry(IHubContext<RunnerHub, IRunnerClient> runners, IOptions<HubOptions> options)
@@ -117,7 +118,7 @@ public sealed class TeamRegistry(IHubContext<RunnerHub, IRunnerClient> runners, 
         {
             var s = state.Snapshot;
             return new TeamView(team.Id, team.Name, team.MachineName, state.ConnectionId is not null, team.LastSeenAt,
-                s?.Projects ?? [], s?.Agents ?? [], s?.Sessions ?? [], s?.Usage, s?.AgentLimit ?? 0, s?.UsageBefore ?? [], s?.LaunchDelaySeconds ?? 0, s?.Roles ?? []);
+                s?.Projects ?? [], s?.Agents ?? [], s?.Sessions ?? [], s?.Usage, s?.AgentLimit ?? 0, s?.UsageBefore ?? [], s?.LaunchDelaySeconds ?? 0, s?.Roles ?? [], s?.System);
         }
     }
 

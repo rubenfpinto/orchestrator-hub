@@ -22,8 +22,7 @@ public static partial class IsolatedCopies
 
     public static string Slug(string label)
     {
-        var letters = label.Normalize(NormalizationForm.FormD).Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark);
-        var name = string.Concat(letters).ToLowerInvariant();
+        var name = PlainText.Simplify(label);
         if (name.EndsWith(".md")) name = name[..^3];
         var slug = NotSlug().Replace(name, "-").Trim('-');
         if (slug.Length > MaxSlug) slug = slug[..MaxSlug].TrimEnd('-');

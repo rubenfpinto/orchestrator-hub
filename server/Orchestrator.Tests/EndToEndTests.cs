@@ -15,7 +15,7 @@ using Orchestrator.Runner.Workspace;
 
 namespace Orchestrator.Tests;
 
-/// <summary>Browser → Hub → runner → terminal verdadeiro, com um agente a fingir (cmd.exe). Não usa nenhuma IA.</summary>
+/// <summary>Browser → Hub → runner → terminal verdadeiro, com um agente a fingir (a shell). Não usa nenhuma IA.</summary>
 public sealed class EndToEndTests
 {
     [Fact]
@@ -56,7 +56,7 @@ public sealed class EndToEndTests
         // A variável retirada não chega ao agente; a pasta do perfil chega.
         await terminal.WaitFor("ready-%ORCH_TEST_SECRET%-");
         await terminal.WaitFor("profile-a");
-        await browser.InvokeAsync(nameof(AppHub.SendInput), team.Id, session.Id, "set /a 40+2 & echo ol\u00e1\r");
+        await browser.InvokeAsync(nameof(AppHub.SendInput), team.Id, session.Id, TestShell.SumAndAccents + "\r");
         await terminal.WaitFor("42ol\u00e1");
 
         // Estado vindo do hook.
@@ -111,7 +111,7 @@ public sealed class EndToEndTests
         // O hook verdadeiro, como o Claude Code o corre: fica à espera e escreve a resposta.
         Process Hook(string command)
         {
-            var process = Process.Start(new ProcessStartInfo(Path.Combine(TestRunner.ProgramDir, "Orchestrator.Runner.exe"), [AgentRequests.Command, directory])
+            var process = Process.Start(new ProcessStartInfo(TestRunner.Program, [AgentRequests.Command, directory])
                 { RedirectStandardInput = true, RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true })!;
             process.StandardInput.Write(JsonSerializer.Serialize(new { hook_event_name = "PermissionRequest", tool_name = "Bash", tool_input = new { command } }));
             process.StandardInput.Close();
@@ -134,9 +134,9 @@ public sealed class EndToEndTests
         using (var hook = Hook("git push"))
         {
             // Recusar com uma mensagem: a mensagem segue para o agente.
-            (await Answer(await RequestId("git push"), new(RequestChoice.Refuse, Message: "echo instead-%OS%"))).EnsureSuccessStatusCode();
+            (await Answer(await RequestId("git push"), new(RequestChoice.Refuse, Message: TestShell.Echo("instead")))).EnsureSuccessStatusCode();
             Assert.Contains("\"interrupt\":true", await hook.StandardOutput.ReadToEndAsync());
-            for (var i = 0; !TerminalReader.Plain(ReadShared(Path.Combine(directory, "output.log"))).Contains("instead-Windows_NT"); i++)
+            for (var i = 0; !TerminalReader.Plain(ReadShared(Path.Combine(directory, "output.log"))).Contains(TestShell.Result("instead")); i++)
             {
                 Assert.True(i < 100, "The message did not reach the agent");
                 await Task.Delay(100);
@@ -416,7 +416,7 @@ public sealed class EndToEndTests
         Assert.Equal(["global/core.md", "global/roles/developer.md", "projects/demo/rules.md"], preview.Parts);
         Assert.Contains("Rules are in <Orchestrator>", preview.Instructions);
         Assert.Contains("""Carry out the task "Ready task" """, preview.FirstMessage);
-        Assert.Contains(@"--model big --settings <session>\agent-settings.json --text …", preview.Command);
+        Assert.Contains($"--model big --settings <session>{Path.DirectorySeparatorChar}agent-settings.json --text …", preview.Command);
 
         // Não criou nada nem conta como escolha; um pedido que não arrancava também não se pré-visualiza.
         Assert.Empty(Directory.GetDirectories(options.SessionsDir));

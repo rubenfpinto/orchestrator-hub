@@ -8,7 +8,7 @@ The repository contains two applications:
 
 | | Folders | State |
 |---|---|---|
-| **Online platform** | `server/`, `web/`, `deploy/` | In development. Works on one Windows PC; see the limits below. |
+| **Online platform** | `server/`, `web/`, `deploy/` | In development. Runner for Windows, Linux and macOS (Apple Silicon); see the limits below. |
 | **Version 1** | `src/`, `public/` | Complete, for one PC. It will be removed when the platform replaces it. |
 
 ## Online platform
@@ -17,7 +17,7 @@ The repository contains two applications:
 Browser / phone (PWA) --> Hub (one) <-- outbound connection -- Runner (one per PC) --> agents, repositories, logins
 ```
 
-The hub (.NET 10) serves the interface (React) and relays between the browser and the PCs. The runner (.NET 10, Windows) is installed on each PC and starts the agents. Code, credentials and conversations are not stored in the hub.
+The hub (.NET 10) serves the interface (React) and relays between the browser and the PCs. The runner (.NET 10) is installed on each PC and starts the agents. Code, credentials and conversations are not stored in the hub.
 
 - Account with two-factor login, and pairing of each PC with a one-time code.
 - Task board with one branch per task, review by an agent and completion with a merge. The platform never pushes.
@@ -30,13 +30,13 @@ The hub (.NET 10) serves the interface (React) and relays between the browser an
 
 ### Current limits
 
-- Tested with real agents only with Claude Code, on one PC. The manager works only with Claude Code.
+- Tested with real agents only with Claude Code, on one Windows PC. On Linux the runner was tested with a fake agent; on macOS it was not tested yet. The manager works only with Claude Code.
 - Not yet tested: notifications on a real phone, and several PCs.
 - The hub listens on `127.0.0.1` and needs an HTTPS proxy to be used from other devices. **Do not expose it to the internet:** whoever controls the hub can start agents on the paired PCs.
 
 ### Try it on one PC
 
-Requirements: Windows 10 (1809) or 11, .NET 10 SDK, Node.js 24, Git and at least one supported agent installed.
+Requirements: Windows 10 (1809) or 11 (for Linux and macOS see [deploy/runner/README.md](deploy/runner/README.md)), .NET 10 SDK, Node.js 24, Git and at least one supported agent installed.
 
 ```
 git clone https://github.com/rubenfpinto/orchestrator-hub.git
@@ -116,7 +116,7 @@ The server listens only on `127.0.0.1`. Because it starts processes with the per
 
 ## Development
 
-- Platform: `dotnet test server/Orchestrator.Tests` (Windows; uses a fake agent).
+- Platform: `dotnet test server/Orchestrator.Tests` (Windows, Linux and macOS; uses a fake agent). GitHub Actions runs it on the three systems.
 - Version 1: `npm run check` (types) and `npm test`. The code runs directly on Node.js 24, without a build step.
 
 ## Licence

@@ -6,7 +6,7 @@ using Orchestrator.Runner.Terminal;
 namespace Orchestrator.Runner.Sessions;
 
 /// <summary>O terminal de uma sessão, dentro do host: guarda a saída recente, grava o log e numera cada pedaço.</summary>
-public sealed partial class LiveTerminal(PseudoTerminal terminal, string directory, Action<long, string> onOutput) : IDisposable
+public sealed partial class LiveTerminal(IPseudoTerminal terminal, string directory, Action<long, string> onOutput) : IDisposable
 {
     public const string LogFile = "output.log";
     public const int BufferLength = 400_000;

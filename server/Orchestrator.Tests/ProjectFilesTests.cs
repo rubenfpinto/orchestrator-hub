@@ -103,7 +103,8 @@ public sealed class ProjectFilesTests : IDisposable
         Write("keys/server.pem", "secret");
         File.WriteAllText(Path.Combine(_root, "outside.txt"), "outside");
         // Uma junction não precisa de administrador, e é o caminho mais fácil para fora da pasta.
-        using (var link = Process.Start(new ProcessStartInfo("cmd", ["/c", "mklink", "/J", Path.Combine(Repo, "link"), _root]) { CreateNoWindow = true, RedirectStandardOutput = true })!) link.WaitForExit();
+        if (!OperatingSystem.IsWindows()) Directory.CreateSymbolicLink(Path.Combine(Repo, "link"), _root);
+        else using (var link = Process.Start(new ProcessStartInfo("cmd", ["/c", "mklink", "/J", Path.Combine(Repo, "link"), _root]) { CreateNoWindow = true, RedirectStandardOutput = true })!) link.WaitForExit();
         Assert.True(File.Exists(Path.Combine(Repo, "link", "outside.txt")));
 
         var top = await ProjectFiles.Folder(Main, "");

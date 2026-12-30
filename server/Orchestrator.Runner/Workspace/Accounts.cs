@@ -139,13 +139,10 @@ public sealed class Accounts(LocalData data, ILogger<Accounts> log)
 
     private async Task<(string Output, string Error)> Run(AgentDefinition agent, AgentProfile profile, IReadOnlyList<string> arguments)
     {
-        var (file, line) = CommandLine.Resolve(agent.Command, arguments);
-        var start = new ProcessStartInfo(file, line)
-        {
-            WorkingDirectory = data.Root, UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
-        };
+        var start = CommandLine.StartInfo(agent.Command, arguments);
+        (start.WorkingDirectory, start.UseShellExecute, start.CreateNoWindow) = (data.Root, false, true);
+        (start.RedirectStandardInput, start.RedirectStandardOutput, start.RedirectStandardError) = (true, true, true);
+        (start.StandardOutputEncoding, start.StandardErrorEncoding) = (Encoding.UTF8, Encoding.UTF8);
         start.Environment.Clear();
         foreach (var (name, value) in data.BuildEnvironment(agent, profile)) start.Environment[name] = value;
         using var process = Process.Start(start)!;

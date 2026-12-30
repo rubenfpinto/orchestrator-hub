@@ -77,7 +77,7 @@ export interface FolderContent { entries: { name: string; isFolder: boolean }[];
 export interface FileText { text: string | null; problem: 'Binary' | 'TooLarge' | null }
 /** copy: a sessão cuja cópia isolada se quer ver; sem ela, o repositório principal. */
 export interface FilePlace { team: string; project: string; copy?: string }
-export interface Team { id: string; name: string; machineName: string; online: boolean; lastSeenAt: string | null; projects: Project[]; agents: Agent[]; sessions: Session[]; usage: DailyUsage | null; agentLimit: number; usageBefore: DailyUsage[]; launchDelaySeconds: number; roles: Role[] }
+export interface Team { id: string; name: string; machineName: string; online: boolean; lastSeenAt: string | null; projects: Project[]; agents: Agent[]; sessions: Session[]; usage: DailyUsage | null; agentLimit: number; usageBefore: DailyUsage[]; launchDelaySeconds: number; roles: Role[]; system: string | null }
 /** Os limites por conta que foram escolhidos, e o que vale para as outras. */
 export interface AccountLimits { default: number; accounts: Record<string, number> }
 export interface StartSession { projectId: string; kind: SessionKind; agent: string; profile: string; taskFile?: string; model?: string; effort?: string; isolated?: boolean; integrateSessionId?: string; categories?: string[]; parallel?: boolean; role?: string }

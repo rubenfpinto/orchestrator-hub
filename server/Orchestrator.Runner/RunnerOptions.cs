@@ -11,7 +11,8 @@ public sealed class RunnerOptions
 
     /// <summary>Pasta com settings.json, agents.json, global/ e projects/ (os dados locais do Orchestrator).</summary>
     public string DataRoot { get; set; } = "";
-    /// <summary>Emparelhamento e sessões deste runner. Vazio = %LOCALAPPDATA%\Orchestrator\Runner.</summary>
+    /// <summary>Emparelhamento e sessões deste runner. Vazio = %LOCALAPPDATA%\Orchestrator\Runner,
+    /// ~/.local/share/Orchestrator/Runner em Linux e ~/Library/Application Support/Orchestrator/Runner em macOS.</summary>
     public string StateDir { get; set; } = "";
     public int SnapshotSeconds { get; set; } = 15;
     public int ActivityPollMilliseconds { get; set; } = 1000;
@@ -37,13 +38,26 @@ public sealed class RunnerOptions
     /// <summary>Quantas mensagens pode enviar ao agente de um passo, contando as anteriores.</summary>
     public int PlanMessages { get; set; } = 10;
 
-    /// <summary>Nome da tarefa agendada que arranca o runner com o Windows.</summary>
+    /// <summary>Nome do que arranca o runner no login: a tarefa agendada, a unidade do systemd ou o agente do launchd.</summary>
     public string TaskName { get; set; } = "Orchestrator Runner";
     public long LogMaxBytes { get; set; } = 5 * 1024 * 1024;
 
     public string ResolvedStateDir => StateDir.Length > 0
         ? Path.GetFullPath(StateDir)
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Orchestrator", "Runner");
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "Orchestrator", "Runner");
+
+    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+
+    /// <summary>Tem conversas e a ligação ao Hub: fora de Windows, só o dono lá entra. Em Windows, a pasta já é só do utilizador.</summary>
+    public void CreateStateDir()
+    {
+        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(ResolvedStateDir);
+        else
+        {
+            Directory.CreateDirectory(ResolvedStateDir, OwnerOnly);
+            File.SetUnixFileMode(ResolvedStateDir, OwnerOnly);
+        }
+    }
 
     /// <summary>Definições deste PC, com o mesmo formato do appsettings.json.</summary>
     public string SettingsFile => Path.Combine(ResolvedStateDir, "settings.json");
@@ -60,7 +74,10 @@ public sealed class RunnerOptions
 /// <summary>Ligação ao Hub, criada pelo comando "pair".</summary>
 public sealed record Pairing(string HubUrl, string TeamId, string Token);
 
-/// <summary>Guarda o emparelhamento cifrado com a conta Windows actual (DPAPI): copiado para outro PC não serve.</summary>
+/// <summary>
+/// Guarda o emparelhamento. Em Windows fica cifrado com a conta actual (DPAPI): copiado para outro PC não serve.
+/// Nos outros sistemas é um ficheiro que só o dono lê, como as chaves do SSH.
+/// </summary>
 public sealed class PairingStore(RunnerOptions options)
 {
     private string FilePath => Path.Combine(options.ResolvedStateDir, "pairing.bin");
@@ -68,14 +85,26 @@ public sealed class PairingStore(RunnerOptions options)
     public Pairing? Load()
     {
         if (!File.Exists(FilePath)) return null;
-        var bytes = ProtectedData.Unprotect(File.ReadAllBytes(FilePath), null, DataProtectionScope.CurrentUser);
+        var bytes = File.ReadAllBytes(FilePath);
+        if (OperatingSystem.IsWindows()) bytes = ProtectedData.Unprotect(bytes, null, DataProtectionScope.CurrentUser);
         return JsonSerializer.Deserialize<Pairing>(bytes);
     }
 
     public void Save(Pairing pairing)
     {
-        Directory.CreateDirectory(options.ResolvedStateDir);
+        options.CreateStateDir();
         var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(pairing));
-        File.WriteAllBytes(FilePath, ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser));
+        if (OperatingSystem.IsWindows())
+        {
+            File.WriteAllBytes(FilePath, ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser));
+            return;
+        }
+        // As permissões só se aplicam a um ficheiro novo.
+        File.Delete(FilePath);
+        using var file = new FileStream(FilePath, new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew, Access = FileAccess.Write, UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite,
+        });
+        file.Write(bytes);
     }
 }

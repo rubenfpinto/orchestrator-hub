@@ -1,11 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk.Worker">
 
   <PropertyGroup>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Version>0.1.0</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Linux without the ICU library, common on machines without a screen -->
+    <InvariantGlobalization Condition="!$([MSBuild]::IsOSPlatform('Windows')) or $(RuntimeIdentifier.StartsWith('linux'))">true</InvariantGlobalization>
   </PropertyGroup>
 
   <ItemGroup>

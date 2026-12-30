@@ -44,6 +44,10 @@ public sealed class RunnerRestartTests
 
         public Task Type(string line) => connection.InvokeAsync(nameof(AppHub.SendInput), teamId, sessionId, line + "\r");
 
+        public Task Press(string keys) => connection.InvokeAsync(nameof(AppHub.SendInput), teamId, sessionId, keys);
+
+        public Task Resize(int columns, int rows) => connection.InvokeAsync(nameof(AppHub.ResizeTerminal), teamId, sessionId, columns, rows);
+
         public ValueTask DisposeAsync() => connection.DisposeAsync();
     }
 
@@ -70,23 +74,13 @@ public sealed class RunnerRestartTests
         public async Task<SessionInfo> WaitForSession(string id, SessionStatus status) =>
             (await Hub.WaitForTeam(t => t.Online && t.Sessions.Any(s => s.Id == id && s.Status == status))).Sessions.Single(s => s.Id == id);
 
-        /// <summary>Lança, dentro do agente, um processo com um nome que mais ninguém tem.</summary>
-        public async Task<string> StartChild(Browser browser)
+        public async Task<ChildProcess> StartChild(Browser browser, bool ownSession)
         {
-            var name = $"orch{Guid.NewGuid():N}"[..16];
-            var file = Path.Combine(Hub.Folder, name + ".exe");
-            File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), file);
-            await browser.Type($"start /b \"\" \"{file}\" -n 300 127.0.0.1 >nul");
-            await WaitUntil(() => IsRunning(name), "The child process did not start");
-            return name;
+            var child = new ChildProcess(Hub.Folder, ownSession);
+            await browser.Type(child.Command);
+            await WaitUntil(() => child.IsRunning, "The child process did not start");
+            return child;
         }
-    }
-
-    private static bool IsRunning(string name)
-    {
-        var processes = Process.GetProcessesByName(name);
-        foreach (var process in processes) process.Dispose();
-        return processes.Length > 0;
     }
 
     private static async Task<Setup> Prepare(TestHub hub)
@@ -104,7 +98,7 @@ public sealed class RunnerRestartTests
         await using var hub = await TestHub.Start();
         var setup = await Prepare(hub);
         SessionInfo session, exiting;
-        string child;
+        ChildProcess child;
         Browser browser;
         using (new RunnerProcess(setup.Options))
         {
@@ -112,11 +106,11 @@ public sealed class RunnerRestartTests
             session = await setup.StartSession();
             exiting = await setup.StartSession();
             browser = await setup.OpenBrowser(session.Id);
-            child = await setup.StartChild(browser);
-            await browser.Type("ping -n 4 127.0.0.1 >nul & echo late-%OS%");
-            await browser.Terminal.WaitFor("late-%OS%");
+            child = await setup.StartChild(browser, ownSession: true);
+            await browser.Type(TestShell.WaitThen(3, TestShell.Echo("late")));
+            await browser.Terminal.WaitFor(TestShell.Typed("late"));
             await using var other = await setup.OpenBrowser(exiting.Id);
-            await other.Type("ping -n 3 127.0.0.1 >nul & exit 7");
+            await other.Type(TestShell.WaitThen(2, "exit 7"));
             // O runner morre já a seguir: o que se escreveu tem de já estar no agente.
             await other.Terminal.WaitFor("exit 7");
         }
@@ -127,9 +121,9 @@ public sealed class RunnerRestartTests
             using var reader = new StreamReader(new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
             return reader.ReadToEnd();
         }
-        Assert.DoesNotContain("late-Windows_NT", Log());
+        Assert.DoesNotContain(TestShell.Result("late"), Log());
         await hub.WaitForTeam(t => !t.Online);
-        await WaitUntil(() => Log().Contains("late-Windows_NT"), "The agent stopped with the runner");
+        await WaitUntil(() => Log().Contains(TestShell.Result("late")), "The agent stopped with the runner");
         await WaitUntil(() => !HostFiles.IsAlive(setup.DirectoryOf(exiting.Id)), "The second agent did not end");
 
         using (new RunnerProcess(setup.Options))
@@ -140,15 +134,39 @@ public sealed class RunnerRestartTests
 
             var snapshot = await browser.Open();
             Assert.True(snapshot.Live);
-            Assert.Contains("late-Windows_NT", snapshot.Data);
-            await browser.Type("echo again-%OS%");
-            await browser.Terminal.WaitFor("again-Windows_NT");
+            Assert.Contains(TestShell.Result("late"), snapshot.Data);
+            await browser.Type(TestShell.Echo("again"));
+            await browser.Terminal.WaitFor(TestShell.Result("again"));
 
-            Assert.True(IsRunning(child));
+            Assert.True(child.IsRunning);
             (await hub.Http.PostAsync($"/api/teams/{setup.TeamId}/sessions/{session.Id}/stop", null)).EnsureSuccessStatusCode();
             await setup.WaitForSession(session.Id, SessionStatus.Ended);
-            await WaitUntil(() => !HostFiles.IsAlive(setup.DirectoryOf(session.Id)) && !IsRunning(child), "Stopping left processes behind");
+            await WaitUntil(() => !HostFiles.IsAlive(setup.DirectoryOf(session.Id)) && !child.IsRunning, "Stopping left processes behind");
         }
+    }
+
+    /// <summary>O Ctrl+C só chega ao programa se o terminal for mesmo o da sessão do agente.</summary>
+    [Fact]
+    public async Task Interrupt_and_size_reach_the_program_in_the_terminal()
+    {
+        await using var hub = await TestHub.Start();
+        var setup = await Prepare(hub);
+        using var runner = new RunnerProcess(setup.Options);
+        await hub.WaitForTeam(t => t.Online && t.Projects.Count == 1);
+        var session = await setup.StartSession();
+        await using var browser = await setup.OpenBrowser(session.Id);
+        await browser.Type(OperatingSystem.IsWindows() ? "ping -n 300 127.0.0.1 >nul" : "sleep 300");
+        await Task.Delay(1000);
+        await browser.Press("\x03");
+        await browser.Type(TestShell.Echo("free"));
+        await browser.Terminal.WaitFor(TestShell.Result("free"));
+
+        await browser.Resize(97, 31);
+        await Task.Delay(500);
+        await browser.Type(OperatingSystem.IsWindows() ? "mode con" : "stty size");
+        await browser.Terminal.WaitFor(OperatingSystem.IsWindows() ? "97" : "31 97");
+        (await hub.Http.PostAsync($"/api/teams/{setup.TeamId}/sessions/{session.Id}/stop", null)).EnsureSuccessStatusCode();
+        await setup.WaitForSession(session.Id, SessionStatus.Ended);
     }
 
     [Fact]
@@ -163,10 +181,10 @@ public sealed class RunnerRestartTests
             var first = await setup.StartSession();
             second = await setup.StartSession();
             await using var browser = await setup.OpenBrowser(first.Id);
-            var child = await setup.StartChild(browser);
+            var child = await setup.StartChild(browser, ownSession: false);
             KillHost(first.Id);
             await setup.WaitForSession(first.Id, SessionStatus.Interrupted);
-            await WaitUntil(() => !IsRunning(child), "The agent survived its host");
+            await WaitUntil(() => !child.IsRunning, "The agent survived its host");
             await setup.WaitForSession(second.Id, SessionStatus.Running);
         }
         // O mesmo, com o runner desligado.
@@ -189,11 +207,14 @@ public sealed class RunnerRestartTests
         var copies = Path.Combine(setup.Options.ResolvedStateDir, "program");
         var (used, unused) = (Path.Combine(copies, "used"), Path.Combine(copies, "unused"));
         foreach (var copy in new[] { used, unused }) Directory.CreateDirectory(copy);
-        var executable = Path.Combine(used, "Orchestrator.Runner.exe");
-        File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), executable);
+        var executable = Path.Combine(used, HostProgram.ExecutableName);
+        // Em Windows, o que protege a cópia é haver um programa a correr dela; nos outros sistemas, o host prende-a.
+        if (OperatingSystem.IsWindows()) File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), executable);
+        else File.WriteAllText(executable, "");
         File.WriteAllText(Path.Combine(used, "library.dll"), "");
-        File.WriteAllText(Path.Combine(unused, "Orchestrator.Runner.exe"), "");
-        using var running = Process.Start(new ProcessStartInfo(executable, "-n 300 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true })!;
+        File.WriteAllText(Path.Combine(unused, HostProgram.ExecutableName), "");
+        using var held = OperatingSystem.IsWindows() ? null : HostProgram.Use(used);
+        using var running = OperatingSystem.IsWindows() ? Process.Start(new ProcessStartInfo(executable, "-n 300 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true }) : null;
         try
         {
             var program = new HostProgram(setup.Options, Microsoft.Extensions.Logging.Abstractions.NullLogger<HostProgram>.Instance, TestRunner.ProgramDir);
@@ -203,8 +224,8 @@ public sealed class RunnerRestartTests
         }
         finally
         {
-            running.Kill();
-            running.WaitForExit();
+            running?.Kill();
+            running?.WaitForExit();
         }
     }
 }

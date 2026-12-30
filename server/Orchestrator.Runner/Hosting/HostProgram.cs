@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
-using Orchestrator.Runner.Terminal;
+using Orchestrator.Runner.Workspace;
 
 namespace Orchestrator.Runner.Hosting;
 
@@ -10,7 +10,7 @@ namespace Orchestrator.Runner.Hosting;
 /// </summary>
 public sealed class HostProgram(RunnerOptions options, ILogger<HostProgram> log, string? programDir = null)
 {
-    private const string ExecutableName = "Orchestrator.Runner.exe";
+    public static readonly string ExecutableName = "Orchestrator.Runner" + (OperatingSystem.IsWindows() ? ".exe" : "");
     private readonly string _source = programDir ?? AppContext.BaseDirectory;
     private readonly Lock _lock = new();
     private string? _executable;
@@ -30,7 +30,7 @@ public sealed class HostProgram(RunnerOptions options, ILogger<HostProgram> log,
     {
         var state = options.ResolvedStateDir + Path.DirectorySeparatorChar;
         var files = new DirectoryInfo(_source).EnumerateFiles("*", SearchOption.AllDirectories)
-            .Where(f => !f.FullName.StartsWith(state, StringComparison.OrdinalIgnoreCase))
+            .Where(f => !f.FullName.StartsWith(state, PathRules.Comparison))
             .OrderBy(f => f.FullName, StringComparer.Ordinal).ToList();
         var listing = string.Join('\n', files.Select(f => $"{Path.GetRelativePath(_source, f.FullName)}|{f.Length}|{f.LastWriteTimeUtc.Ticks}"));
         var target = Path.Combine(CopiesDir, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(listing)))[..12]);
@@ -49,6 +49,9 @@ public sealed class HostProgram(RunnerOptions options, ILogger<HostProgram> log,
         return target;
     }
 
+    /// <summary>Um host prende a cópia de onde corre enquanto viver.</summary>
+    public static FileStream Use(string directory) => new(Path.Combine(directory, ExecutableName), FileMode.Open, FileAccess.Read, FileShare.Read);
+
     private void RemoveOthers(string current)
     {
         if (!Directory.Exists(CopiesDir)) return;
@@ -57,8 +60,11 @@ public sealed class HostProgram(RunnerOptions options, ILogger<HostProgram> log,
             try
             {
                 // Primeiro o executável: o Windows recusa apagá-lo se algum host correr dali, e a cópia fica inteira.
-                File.Delete(Path.Combine(directory, ExecutableName));
-                Directory.Delete(directory, true);
+                // Os outros sistemas deixam apagar: aí pergunta-se se algum host a tem presa (Use).
+                var executable = Path.Combine(directory, ExecutableName);
+                if (OperatingSystem.IsWindows()) File.Delete(executable);
+                using (OperatingSystem.IsWindows() || !File.Exists(executable) ? null : new FileStream(executable, FileMode.Open, FileAccess.Read, FileShare.None))
+                    Directory.Delete(directory, true);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -71,6 +77,6 @@ public sealed class HostProgram(RunnerOptions options, ILogger<HostProgram> log,
     public void Start(string sessionDirectory, IReadOnlyDictionary<string, string> environment)
     {
         var executable = Executable;
-        DetachedProcess.Start(CommandLine.Join([executable, SessionHost.Command, sessionDirectory]), Path.GetDirectoryName(executable)!, environment);
+        DetachedProcess.Start([executable, SessionHost.Command, sessionDirectory], Path.GetDirectoryName(executable)!, environment);
     }
 }

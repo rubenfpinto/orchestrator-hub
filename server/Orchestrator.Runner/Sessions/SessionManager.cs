@@ -122,7 +122,7 @@ public sealed partial class SessionManager(RunnerOptions options, LocalData data
         var profiles = new Dictionary<(string Agent, string Profile), ProfileUsage>();
         var projects = new Dictionary<string, ProjectUsage>();
         var byRole = new Dictionary<string, RoleUsage>();
-        var conversations = new Dictionary<string, (TokenUsage Total, TokenUsage Since)?>(StringComparer.OrdinalIgnoreCase);
+        var conversations = new Dictionary<string, (TokenUsage Total, TokenUsage Since)?>(PathRules.Comparer);
         foreach (var session in _sessions.Values)
         {
             var info = session.Info;
@@ -276,7 +276,7 @@ public sealed partial class SessionManager(RunnerOptions options, LocalData data
             (Path: directory, Name: "<session>"), (Path: data.Root, Name: "<Orchestrator>"), (Path: project.RepoPath, Name: "<project>"),
             (Path: Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Name: "~"),
         }.Where(f => f.Path.Length > 0).OrderByDescending(f => f.Path.Length).ToList();
-        string Short(string text) => folders.Aggregate(text, (t, f) => t.Replace(Path.TrimEndingDirectorySeparator(f.Path), f.Name, StringComparison.OrdinalIgnoreCase));
+        string Short(string text) => folders.Aggregate(text, (t, f) => t.Replace(Path.TrimEndingDirectorySeparator(f.Path), f.Name, PathRules.Comparison));
         return new LaunchPreview(Short($"{plan.Agent.Command} {CommandLine.Join(arguments)}"), Short(content.FirstMessage), Short(content.Instructions.Text), content.Instructions.Parts, copy, plan.Branch, plan.Role?.Info.Id);
     }
 
@@ -447,7 +447,8 @@ public sealed partial class SessionManager(RunnerOptions options, LocalData data
         var launched = _launching[id] = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
-            HostFiles.WriteLaunch(directory, new HostLaunch(CommandLine.Build(agent.Command, arguments), session.WorkingDirectory, Columns, Rows));
+            var (line, list) = CommandLine.Build(agent.Command, arguments);
+            HostFiles.WriteLaunch(directory, new HostLaunch(line, session.WorkingDirectory, Columns, Rows, list));
             // Grava antes de lançar: se o runner morrer a meio, o próximo encontra o host.
             lock (_lock) Save(session);
             program.Start(directory, data.BuildEnvironment(agent, profile));
@@ -576,7 +577,7 @@ public sealed partial class SessionManager(RunnerOptions options, LocalData data
 
     // ---------------------------------------------------------------- cópias isoladas
 
-    private static bool SameFolder(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    private static bool SameFolder(string a, string b) => string.Equals(a, b, PathRules.Comparison);
 
     private static bool IsWorkingIn(StoredSession session, string folder) =>
         session.Info.Status == SessionStatus.Running && WorksOnFiles(session.Info.Kind) && SameFolder(session.WorkingDirectory, folder);

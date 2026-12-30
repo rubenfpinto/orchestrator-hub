@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Orchestrator.Contracts;
+using Orchestrator.Runner.Workspace;
 
 namespace Orchestrator.Runner.Sessions;
 
@@ -27,8 +28,8 @@ public sealed partial class ClaudeUsage
         public string? Model;
     }
 
-    private readonly Dictionary<string, FileState> _files = new(StringComparer.OrdinalIgnoreCase);
-    private readonly HashSet<string> _used = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, FileState> _files = new(PathRules.Comparer);
+    private readonly HashSet<string> _used = new(PathRules.Comparer);
 
     [GeneratedRegex("[^A-Za-z0-9]")]
     private static partial Regex NotAlphanumeric();

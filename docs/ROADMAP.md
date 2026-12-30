@@ -10,7 +10,8 @@ Updated: 2026-12-30. The design is described in [CONTEXT.md](CONTEXT.md).
 - **What was not tested:** the manager with the real Claude Code in a plan with corrections, several tasks or steps in parallel, a real phone and push service, the hub behind the real Tailscale, more than one PC, a real agent login, a real agent in an isolated copy, conflicts and tasks in parallel with real agents, the runner installer on a clean PC and after a real Windows login.
 - **Hosting:** the hub runs in Docker on a separate mini PC with Linux, reached through Tailscale ([deploy/hub/README.md](../deploy/hub/README.md)). Tested on Ubuntu (WSL 2) with throwaway data: account, login behind the headers of an HTTPS proxy, a Windows runner, automatic start, update with backup, restore. Left: install it on the mini PC (001).
 - **How to continue:** read "Online platform" in [CONTEXT.md](CONTEXT.md#online-platform), then follow the order in "Order of work" below. Each step has a file in [tasks/](tasks/).
-- **Tests of the platform:** 87 pass and 1 is skipped (`dotnet test server/Orchestrator.Tests`). The skipped one installs, updates and uninstalls the runner; see [deploy/runner/README.md](../deploy/runner/README.md).
+- **Runner on Linux and macOS (015, in progress):** built for the three systems. On Ubuntu (WSL 2) all the tests pass, and the install script was tested for real: install, connection, restart after a failure, update with an agent running, uninstall. Left: GitHub Actions (needs a push), everything on macOS, and the real Claude Code on both.
+- **Tests of the platform:** 91 pass and 2 are skipped (`dotnet test server/Orchestrator.Tests`). The skipped ones install, update and uninstall the runner (one for Windows, one for Linux and macOS); see [deploy/runner/README.md](../deploy/runner/README.md).
 - **Version 1 remains in use** until the platform reaches parity (task 006).
 
 Version 1:
@@ -30,15 +31,17 @@ Target workflow: the user opens the hub, chooses a team (PC) and a project, and 
 | Order | Task | Can start |
 |---|---|---|
 | 1 | 006 Parity with version 1 (features done; left: use it on real projects, then remove version 1 with approval) | Now |
-| 2 | 013 Releases | After 001 |
-| 3 | 001 Hub on the mini PC (scripts and guide done; the user installs it) | Now |
-| 4 | 002 Real agent and phone | After 001; the part without the phone can be done earlier |
+| 2 | 001 Hub on the mini PC (scripts and guide done; the user installs it) | Now |
+| 3 | 015 Runner on macOS and Linux | Now |
+| 4 | 013 Releases | After 001; 015 needs published releases for its install script |
+| 5 | 002 Real agent and phone | After 001; the part without the phone can be done earlier |
 
 Tasks marked `por-detalhar` must be detailed with the user before any code is written. When a task is complete, delete its file, tick its item below and update "Current status".
 
 ### Decisions taken
 
 - .NET 10 for the hub and the runner, React for the interface. Version 1 (Node.js) is replaced, not extended.
+- The runner supports Windows, Linux and macOS on Apple Silicon (015). On macOS and Linux it is installed with a script.
 - One team per PC. Teams do not see each other; only the hub sees all of them.
 - Installable PWA with mandatory two-factor login and push notifications.
 - A role (architect, frontend, developer, tests, documentation, deploy) is a profile of instructions, model and effort, started only when a task needs it. By default one developer and one reviewer work on a task.
@@ -59,6 +62,7 @@ Tasks marked `por-detalhar` must be detailed with the user before any code is wr
 - [ ] Test push on a real phone and a session with a real agent (002).
 - [x] Terminals in a separate process, so that updating or restarting the runner does not stop the agents.
 - [x] Runner installer (Inno Setup), with automatic start at Windows login.
+- [ ] Runner on macOS and Linux (015).
 - [x] Isolated copies and integration: agents commit on their own `orch/...` branch; merge, integration agent and deletion from the hub.
 - [x] Token usage per session, and per profile and day.
 - [x] Profiles: account of each one, login in the terminal, create, rename and make default.

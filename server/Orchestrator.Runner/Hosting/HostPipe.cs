@@ -100,7 +100,8 @@ public sealed class HostPipe(PipeStream stream) : IDisposable
         try
         {
             await _writing.WaitAsync(DrainTimeout);
-            await Task.Run(stream.WaitForPipeDrain).WaitAsync(DrainTimeout);
+            // Nos outros sistemas, o que já foi escrito chega ao outro lado mesmo depois de fechar.
+            if (OperatingSystem.IsWindows()) await Task.Run(stream.WaitForPipeDrain).WaitAsync(DrainTimeout);
         }
         catch (Exception e) when (e is TimeoutException || IsClosed(e))
         {

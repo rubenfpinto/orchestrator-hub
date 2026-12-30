@@ -23,7 +23,7 @@ Browser / phone (PWA) ──► Hub (one, online) ◄── outbound connection 
 ```
 
 - **`server/Orchestrator.Hub`** (ASP.NET Core 10, SignalR, SQLite through EF Core): login, teams, push notifications, audit log and relay between browsers and PCs. It also serves the compiled interface. It stores no code, credentials, conversations or terminal output; they and the project documents only pass through it.
-- **`server/Orchestrator.Runner`** (.NET 10, Windows): starts the agents in pseudo-terminals (ConPTY) and keeps the sessions. It reads the same local data as version 1 (`settings.json`, `agents.json`, `global/`, `projects/`). It writes only the profiles in `agents.json` and `projects/<X>/project.json` (registering and archiving), through specific commands that keep the fields it does not know. Its own state is in `%LOCALAPPDATA%/Orchestrator/Runner`.
+- **`server/Orchestrator.Runner`** (.NET 10; Windows, Linux, macOS on Apple Silicon): starts the agents in pseudo-terminals and keeps the sessions. The parts that differ per system are listed in [Runner per system](#runner-per-system). It reads the same local data as version 1 (`settings.json`, `agents.json`, `global/`, `projects/`). It writes only the profiles in `agents.json` and `projects/<X>/project.json` (registering and archiving), through specific commands that keep the fields it does not know. Its own state is in `%LOCALAPPDATA%/Orchestrator/Runner` (Linux: `~/.local/share/Orchestrator/Runner`; macOS: `~/Library/Application Support/Orchestrator/Runner`).
 - **`server/Orchestrator.Contracts`**: messages between both. `IRunnerClient` is the complete list of commands a PC accepts.
 - **`server/Orchestrator.Tests`**: unit, security and end-to-end tests with a real hub, runner and terminal, and a fake agent.
 - **`web/`** (React, TypeScript, Vite): the PWA. `npm run build` writes to `server/Orchestrator.Hub/wwwroot`, which is not in git.
@@ -31,11 +31,11 @@ Browser / phone (PWA) ──► Hub (one, online) ◄── outbound connection 
 How it works:
 - The runner opens the connection, so no port is opened on the PC and it works behind NAT and CGNAT. If the connection drops, the agents keep working.
 - Terminal output is sent only while somebody is viewing it. Each chunk is numbered; when one is missing the browser asks for the whole content again.
-- Each session has its own host process (`Orchestrator.Runner host <session folder>`, code in `Hosting/`), which owns the terminal. Stopping, updating or killing the runner does not stop the agents; on start it reconnects to the hosts through a named pipe restricted to the Windows user.
-- The agent and its children are in a job object of the host: they end together. The host holds `host.lock` open while it lives and writes `exit.json` at the end. A session without either is shown as interrupted, for example after a Windows restart, and can be resumed.
+- Each session has its own host process (`Orchestrator.Runner host <session folder>`, code in `Hosting/`), which owns the terminal. Stopping, updating or killing the runner does not stop the agents; on start it reconnects to the hosts through a named pipe restricted to the current user.
+- The agent and its children end with the host (see [Runner per system](#runner-per-system)). The host holds `host.lock` open while it lives and writes `exit.json` at the end. A session without either is shown as interrupted, for example after a restart of the PC, and can be resumed.
 - Hosts and hooks run from a copy of the program in `program/<version>` in the state folder, so that running agents do not lock the files of the runner. Unused copies are removed.
 - The settings of each PC are in `settings.json` in the state folder, outside the program folder. They override `appsettings.json`; environment variables and the command line override both.
-- The installed runner is started by a scheduled task of the user (`Setup/Autostart.cs`), at login and again within 5 minutes if it stops. It is not a Windows service, because a service does not see the agent logins.
+- The installed runner starts at login and again if it stops, through the system of the user (`Setup/Autostart.cs`). It is not a system service, because a service does not see the agent logins.
 - **Isolated copies** (`Workspace/IsolatedCopies.cs`) follow [version 1](#several-agents-in-the-same-project): same folders, branch names and conditions for a merge. The differences:
   - The agent may commit on its own `orch/...` branch without asking. The rule is added to the instructions by `Prompts.cs`, so it also applies where `global/` was created before this change. Merge and push still need the user.
   - The copy starts from the last commit, so a task file with uncommitted changes is refused.
@@ -96,17 +96,34 @@ How it works:
 Security (whoever enters the hub can run code on every PC):
 - One account, created with a code shown in the hub console, always with a second factor. Lockout after 5 failures and a rate limit per address.
 - State changes and the real-time connection are accepted only from the page itself (`Origin` check).
-- Pairing codes work once and expire. The hub stores only the hash of the runner token; on the PC it is encrypted for the Windows account (DPAPI). Removing a team closes its connection immediately.
+- Pairing codes work once and expire. The hub stores only the hash of the runner token; on the PC it is encrypted for the Windows account (DPAPI); on Linux and macOS it is in a file that only the user can read, like SSH keys. Removing a team closes its connection immediately.
 - The runner accepts only project, task and agent names that exist in its own configuration, never paths. The only exception is reading the files of a project, with relative paths that git must know.
 - The hub listens on `127.0.0.1` and needs an HTTPS proxy in front of it. In Docker (`deploy/hub/`) it uses the network of the machine for this reason, runs without privileges and keeps its data in the volume `orchestrator-hub-data`. Forwarded headers are accepted only from the same machine.
 - The `data/` folder of the hub contains the database and the signing keys, and must be protected and backed up.
 
+### Runner per system
+
+| Part | Windows | Linux | macOS |
+|---|---|---|---|
+| Terminal (`Terminal/`) | ConPTY | Unix pseudo-terminal; the agent has its own session, created with `posix_spawn` | Same as Linux |
+| Stopping an agent | Job object: takes everything the agent started | The process tree and its sessions, including processes that lost their parent (the host adopts them) | The process tree and its sessions; a process that left the tree on purpose may survive |
+| Host killed by force | The job object ends the agent | The terminal closes and the system tells the agent to end; a command in its own session may survive | Same as Linux |
+| Host outside the runner (`Hosting/DetachedProcess.cs`) | `CreateProcess` outside the job | `posix_spawn` in a new session | Same as Linux |
+| Locks (`Hosting/ProcessLock.cs`) | File kept open | `flock`; the process number is in a second file | Same as Linux |
+| Runner to host | Named pipe | Socket in the session folder, or in `/tmp` when the path is too long | Same as Linux |
+| Start at login (`Setup/`) | Scheduled task | systemd user service (`KillMode=process`); with *linger* it starts with the machine | launchd agent |
+
+- `fork` is not used: it is not safe in a program with several threads. The agent is opened through `/bin/sh`, because on macOS `posix_spawn` opens files before creating the session, and the terminal would not be the controlling one.
+- On Linux and macOS the runner does not use the ICU library, which may be missing on machines without a screen. Do not use `Normalize` or cultures in the runner; `Workspace/PlainText.cs` removes accents.
+- systemd and launchd do not read the shell profile: the `PATH` at the time of installation is saved with the service.
+- In the tests, `TestShell` gives the fake agent (`cmd` or `bash`) the same commands on each system.
+
 Build, run and test:
-- Requirements: .NET 10 SDK, Node.js 24, and Windows for the runner and the tests.
+- Requirements: .NET 10 SDK and Node.js 24. The runner and the tests work on Windows, Linux and macOS; GitHub Actions (`.github/workflows/tests.yml`) runs the tests on the three.
 - Interface: `npm install` and `npm run build` in `web/` (before building the hub). Development: `npm run dev`, with the hub running.
 - Hub: `dotnet run --project server/Orchestrator.Hub`, then open `http://localhost:4320`.
 - Runner on a PC: the installer; see [deploy/runner/README.md](../deploy/runner/README.md), which also covers building and testing it.
-- Runner in development: `Orchestrator.Runner setup <Orchestrator folder>` and `Orchestrator.Runner pair <hub address> <code>` once; then start it without arguments, in the session of the Windows user that has the agent logins.
+- Runner in development: `Orchestrator.Runner setup <Orchestrator folder>` and `Orchestrator.Runner pair <hub address> <code>` once; then start it without arguments, in the session of the user that has the agent logins.
 - Tests: `dotnet test server/Orchestrator.Tests`.
 - New migration: `dotnet tool restore` in `server/`, then `dotnet ef migrations add <Name> -o Data/Migrations` in `server/Orchestrator.Hub`.
 

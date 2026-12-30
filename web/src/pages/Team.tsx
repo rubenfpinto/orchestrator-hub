@@ -20,6 +20,7 @@ export function TeamPage() {
       <header className="page-head">
         <h1>{team.name}</h1>
         <span className="tag"><Dot tone={team.online ? 'ok' : 'off'} /> {team.online ? tr('Online', 'Ligado') : tr('Offline', 'Desligado')}</span>
+        {team.system && <span className="tag">{team.system}</span>}
       </header>
       <section>
         <h2>{tr('Rooms', 'Salas')}</h2>

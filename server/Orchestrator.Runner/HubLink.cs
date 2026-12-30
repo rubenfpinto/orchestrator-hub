@@ -186,7 +186,8 @@ public sealed class HubLink(Pairing pairing, RunnerOptions options, LocalData da
         limits.Pc,
         sessions.UsageBefore,
         data.Settings().BoardCountdownSeconds,
-        roles.List());
+        roles.List(),
+        OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsMacOS() ? "macOS" : "Linux");
 
     private ProjectInfo Info(ProjectDefinition project)
     {

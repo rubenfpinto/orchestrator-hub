@@ -49,8 +49,9 @@ if (isCommand)
     {
         case ["pair", var address, var code]: return await Pair(address, code);
         case ["setup", var folder]: return SetUp(folder);
-        case ["autostart", "on"]: return Report(await Autostart.Enable(options), "The runner starts with Windows and is running now.");
-        case ["autostart", "off"]: return Report(await Autostart.Disable(options), "The runner is stopped and no longer starts with Windows.");
+        case ["autostart", "on"]: return Report(await Autostart.Enable(options), "The runner starts when you sign in and is running now.");
+        case ["autostart", "off"]: return Report(await Autostart.Disable(options), "The runner is stopped and no longer starts when you sign in.");
+        case ["status"]: return Status();
         case ["stop-agents"]: return Report(await StopAgents(), "No agents are running.");
         default:
             Console.Error.WriteLine("""
@@ -58,7 +59,8 @@ if (isCommand)
                   (none)                      connect to the hub
                   setup <folder>              use this Orchestrator folder and create the files it lacks
                   pair <hub address> <code>   connect this PC to a hub
-                  autostart on|off            start with Windows and now / stop and do not start again
+                  autostart on|off            start when you sign in and now / stop and do not start again
+                  status                      show the folders and the hub; fails if something is not set yet
                   stop-agents                 stop every running agent
                 """);
             return 2;
@@ -75,7 +77,7 @@ if (!File.Exists(Path.Combine(options.DataRoot, "agents.json")))
 FileStream instance;
 try
 {
-    Directory.CreateDirectory(options.ResolvedStateDir);
+    options.CreateStateDir();
     instance = ProcessLock.Take(options.LockFile);
 }
 catch (IOException)
@@ -122,6 +124,19 @@ static int Report(string? error, string success)
     return error is null ? 0 : 1;
 }
 
+int Status()
+{
+    var hasData = File.Exists(Path.Combine(options.DataRoot, "agents.json"));
+    var pairing = store.Load();
+    Console.WriteLine($"""
+        Orchestrator folder: {(hasData ? options.DataRoot : "not set")}
+        Hub: {pairing?.HubUrl ?? "not paired"}
+        State folder: {options.ResolvedStateDir}
+        Runner: {(ProcessLock.IsHeld(options.LockFile) ? "running" : "stopped")}
+        """);
+    return hasData && pairing is not null ? 0 : 1;
+}
+
 int SetUp(string folder)
 {
     if (!Path.IsPathFullyQualified(folder)) return Report("Use the full path of the folder.", "");
@@ -141,7 +156,7 @@ async Task<string?> StopAgents()
 {
     if (!Directory.Exists(options.SessionsDir)) return null;
     var running = Directory.EnumerateDirectories(options.SessionsDir).Where(HostFiles.IsAlive).ToList();
-    // Terminar o host chega: o job object leva o agente e tudo o que ele lançou.
+    // Terminar o host leva o agente e tudo o que ele lançou.
     var stopped = await Task.WhenAll(running.Select(HostFiles.Kill));
     return stopped.All(ok => ok) ? null : "Some agents could not be stopped.";
 }

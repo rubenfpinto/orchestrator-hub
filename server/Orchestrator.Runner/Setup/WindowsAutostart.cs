@@ -1,0 +1,67 @@
+using System.Runtime.Versioning;
+using System.Security.Principal;
+using System.Text;
+using System.Xml.Linq;
+using Orchestrator.Runner.Hosting;
+using Orchestrator.Runner.Terminal;
+
+namespace Orchestrator.Runner.Setup;
+
+/// <summary>
+/// Tarefa agendada que mantém o runner a correr na sessão do utilizador. Não precisa de administrador.
+/// </summary>
+[SupportedOSPlatform("windows")]
+public static class WindowsAutostart
+{
+    /// <summary>O mesmo programa sem janela de consola, criado pelo deploy/runner/build.ps1.</summary>
+    private const string BackgroundExecutable = "Orchestrator.Runner.Background.exe";
+    /// <summary>De quanto em quanto tempo o Windows confirma que o runner está vivo e o relança se não estiver.</summary>
+    private const string CheckInterval = "PT5M";
+    private static readonly XNamespace Ns = "http://schemas.microsoft.com/windows/2004/02/mit/task";
+
+    /// <summary>Cria a tarefa e arranca já o runner por ela. Devolve o erro, se houver.</summary>
+    public static async Task<string?> Enable(RunnerOptions options)
+    {
+        var file = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(file, BuildTask(options, WindowsIdentity.GetCurrent().Name).ToString(), Encoding.Unicode);
+            return await TaskScheduler("/create", "/tn", options.TaskName, "/xml", file, "/f") ?? await TaskScheduler("/run", "/tn", options.TaskName);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    public static async Task<string?> Remove(RunnerOptions options) =>
+        await TaskScheduler("/query", "/tn", options.TaskName) is null ? await TaskScheduler("/delete", "/tn", options.TaskName, "/f") : null;
+
+    public static XElement BuildTask(RunnerOptions options, string user)
+    {
+        var background = Path.Combine(AppContext.BaseDirectory, BackgroundExecutable);
+        var executable = File.Exists(background) ? background : Path.Combine(AppContext.BaseDirectory, HostProgram.ExecutableName);
+        var arguments = Autostart.Command(options, executable) is [_, .. { Count: > 0 } extra] ? new XElement(Ns + "Arguments", CommandLine.Join(extra)) : null;
+        return new XElement(Ns + "Task", new XAttribute("version", "1.2"),
+            new XElement(Ns + "Triggers",
+                new XElement(Ns + "LogonTrigger", new XElement(Ns + "UserId", user)),
+                new XElement(Ns + "TimeTrigger",
+                    new XElement(Ns + "Repetition", new XElement(Ns + "Interval", CheckInterval)),
+                    new XElement(Ns + "StartBoundary", "2020-01-01T00:00:00"))),
+            new XElement(Ns + "Principals",
+                new XElement(Ns + "Principal", new XAttribute("id", "Author"),
+                    new XElement(Ns + "UserId", user),
+                    new XElement(Ns + "LogonType", "InteractiveToken"),
+                    new XElement(Ns + "RunLevel", "LeastPrivilege"))),
+            new XElement(Ns + "Settings",
+                new XElement(Ns + "MultipleInstancesPolicy", "IgnoreNew"),
+                new XElement(Ns + "DisallowStartIfOnBatteries", false),
+                new XElement(Ns + "StopIfGoingOnBatteries", false),
+                new XElement(Ns + "ExecutionTimeLimit", "PT0S")),
+            new XElement(Ns + "Actions", new XAttribute("Context", "Author"),
+                new XElement(Ns + "Exec", new XElement(Ns + "Command", executable), arguments)));
+    }
+
+    private static Task<string?> TaskScheduler(params string[] arguments) =>
+        Autostart.Run("Task Scheduler", Path.Combine(Environment.SystemDirectory, "schtasks.exe"), arguments);
+}

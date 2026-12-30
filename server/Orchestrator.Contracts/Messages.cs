@@ -263,6 +263,7 @@ public enum RequestChoice { AllowOnce, AllowSession, Refuse, Reply }
 public sealed record RequestAnswer(RequestChoice Choice, IReadOnlyDictionary<string, string>? Answers = null, string? Message = null);
 
 /// <summary>Tudo o que o Hub precisa de saber sobre um PC. Não inclui caminhos nem credenciais.</summary>
+/// <param name="System">Windows, Linux ou macOS. Null = um runner anterior a este campo.</param>
 public sealed record RunnerSnapshot(
     string MachineName,
     string Version,
@@ -273,7 +274,8 @@ public sealed record RunnerSnapshot(
     int AgentLimit = 0,
     IReadOnlyList<DailyUsage>? UsageBefore = null,
     int LaunchDelaySeconds = 0,
-    IReadOnlyList<RoleInfo>? Roles = null);
+    IReadOnlyList<RoleInfo>? Roles = null,
+    string? System = null);
 
 /// <param name="Isolated">Trabalha numa cópia isolada, num branch novo.</param>
 /// <param name="Categories">Null = as predefinidas do projecto.</param>
