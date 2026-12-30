@@ -114,8 +114,11 @@ public sealed class RunnerRestartTests
             browser = await setup.OpenBrowser(session.Id);
             child = await setup.StartChild(browser);
             await browser.Type("ping -n 4 127.0.0.1 >nul & echo late-%OS%");
+            await browser.Terminal.WaitFor("late-%OS%");
             await using var other = await setup.OpenBrowser(exiting.Id);
             await other.Type("ping -n 3 127.0.0.1 >nul & exit 7");
+            // O runner morre já a seguir: o que se escreveu tem de já estar no agente.
+            await other.Terminal.WaitFor("exit 7");
         }
         await using var _ = browser;
         var log = Path.Combine(setup.DirectoryOf(session.Id), "output.log");

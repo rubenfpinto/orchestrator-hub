@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { api, type Team } from '../api';
 import { ago, tr } from '../i18n';
-import { isRunning, needsYou, useLive } from '../live';
+import { isQueued, isRunning, needsYou, useLive } from '../live';
 import { Dot, Empty, ErrorText, SessionRow, useAction } from '../ui';
+import { QueueList } from '../queue';
+import { UsageToday } from '../usage';
 
 export function Home() {
   const teams = useLive().teams!;
@@ -25,23 +27,31 @@ export function Home() {
           ? <div className="list">{others.map((r) => <SessionRow key={r.session.id} {...r} showTeam />)}</div>
           : <Empty>{tr('No agents running. Open a team to start one.', 'Nenhum agente a correr. Abra uma equipa para lançar um.')}</Empty>}
       </section>
+      {teams.some((team) => team.sessions.some(isQueued)) && (
+        <section>
+          <h2>{tr('Queue', 'Fila')}</h2>
+          <QueueList teams={teams} />
+        </section>
+      )}
       <section>
         <h2>{tr('Teams', 'Equipas')}</h2>
         <div className="grid">{teams.map((team) => <TeamCard key={team.id} team={team} />)}</div>
         <AddTeam />
       </section>
+      <UsageToday teams={teams} />
     </>
   );
 }
 
 function TeamCard({ team }: { team: Team }) {
   const running = team.sessions.filter(isRunning).length;
+  const projects = team.projects.filter((p) => !p.archived).length;
   return (
     <Link className="card" to={`/teams/${team.id}`}>
       <strong><Dot tone={team.online ? 'ok' : 'off'} /> {team.name}</strong>
       <small>
         {team.online
-          ? tr(`${running} running · ${team.projects.length} projects`, `${running} a correr · ${team.projects.length} projectos`)
+          ? tr(`${running} running · ${projects} projects`, `${running} a correr · ${projects} projectos`)
           : `${tr('Offline', 'Desligado')}${team.lastSeenAt ? ` · ${ago(team.lastSeenAt)}` : ''}`}
       </small>
     </Link>

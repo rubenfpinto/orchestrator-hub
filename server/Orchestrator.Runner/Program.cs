@@ -14,6 +14,20 @@ if (args is [ActivityHook.Command, var sessionDirectory])
     return 0;
 }
 
+// Este fica à espera da resposta do utilizador.
+if (args is [AgentRequests.Command, var requestDirectory])
+{
+    await AgentRequests.Ask(requestDirectory, await Console.In.ReadToEndAsync(), Console.Out);
+    return 0;
+}
+
+// As ferramentas do gestor: corre enquanto a sessão dele durar.
+if (args is [ManagerServer.Command, var managerDirectory])
+{
+    await ManagerServer.Run(managerDirectory);
+    return 0;
+}
+
 // Cada sessão corre num processo destes, para os agentes não pararem quando o runner pára.
 if (args is [SessionHost.Command, var hostedDirectory]) return await new SessionHost(hostedDirectory).Run();
 
@@ -76,6 +90,14 @@ using (instance)
     builder.Services.AddSingleton(saved);
     builder.Services.AddSingleton<LocalData>();
     builder.Services.AddSingleton<Prompts>();
+    builder.Services.AddSingleton<Roles>();
+    builder.Services.AddSingleton<Accounts>();
+    builder.Services.AddSingleton<ModelCatalog>();
+    builder.Services.AddSingleton<TaskChoices>();
+    builder.Services.AddSingleton<AgentLimits>();
+    builder.Services.AddSingleton<UsageHistory>();
+    builder.Services.AddSingleton<TaskBoard>();
+    builder.Services.AddSingleton<ManagerPlans>();
     builder.Services.AddSingleton<HostProgram>();
     builder.Services.AddSingleton<SessionManager>();
     builder.Services.AddHostedService<HubLink>();

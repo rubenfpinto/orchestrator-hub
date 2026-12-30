@@ -1,17 +1,20 @@
 import { useState } from 'react';
-import { Link, Navigate, useParams } from 'react-router';
-import { api, type Session, type Team } from '../api';
-import { ago, tr } from '../i18n';
-import { isRunning, useLive } from '../live';
-import { ConfirmButton, Dot, Empty, ErrorText, Form, SessionRow, sessionState, useAction } from '../ui';
+import { Navigate, useParams } from 'react-router';
+import { Agents } from '../agents';
+import { api, type Team } from '../api';
+import { tr } from '../i18n';
+import { isOpen, useLive } from '../live';
+import { Projects } from '../projects';
+import { Roles } from '../roles';
+import { hasRooms, Rooms } from '../room';
+import { ConfirmButton, Dot, Empty, ErrorText, Form, SessionRow, useAction } from '../ui';
 
 export function TeamPage() {
   const { teamId } = useParams();
   const team = useLive().teams!.find((t) => t.id === teamId);
   if (!team) return <Navigate to="/" replace />;
-  const running = team.sessions.filter(isRunning);
-  const recent = team.sessions.filter((s) => !isRunning(s)).slice(0, 10);
-  const projects = team.projects.filter((p) => !p.archived);
+  const logins = team.sessions.filter((s) => s.kind === 'Login' && isOpen(s));
+  const recent = team.sessions.filter((s) => !isOpen(s)).slice(0, 10);
   return (
     <>
       <header className="page-head">
@@ -19,48 +22,23 @@ export function TeamPage() {
         <span className="tag"><Dot tone={team.online ? 'ok' : 'off'} /> {team.online ? tr('Online', 'Ligado') : tr('Offline', 'Desligado')}</span>
       </header>
       <section>
-        <h2>{tr('Room', 'Sala')}</h2>
-        {running.length > 0
-          ? <div className="room">{running.map((s) => <Desk key={s.id} team={team} session={s} />)}</div>
-          : <Empty>{tr('The room is empty. Start an agent from a project.', 'A sala está vazia. Lance um agente a partir de um projecto.')}</Empty>}
+        <h2>{tr('Rooms', 'Salas')}</h2>
+        {logins.length > 0 && <div className="list">{logins.map((s) => <SessionRow key={s.id} team={team} session={s} />)}</div>}
+        {hasRooms(team)
+          ? <Rooms team={team} />
+          : <Empty>{tr('The rooms are empty. Start an agent from a project.', 'As salas estão vazias. Lance um agente a partir de um projecto.')}</Empty>}
       </section>
-      <section>
-        <h2>{tr('Projects', 'Projectos')}</h2>
-        {projects.length > 0 ? (
-          <div className="grid">
-            {projects.map((p) => (
-              <Link key={p.id} className="card" to={`/teams/${team.id}/projects/${encodeURIComponent(p.id)}`}>
-                <strong>{p.name}</strong>
-                <small>{tr(`${p.taskCount} pending tasks`, `${p.taskCount} tasks pendentes`)}</small>
-              </Link>
-            ))}
-          </div>
-        ) : <Empty>{tr('No projects registered on this PC.', 'Não há projectos registados neste PC.')}</Empty>}
-      </section>
+      <Projects team={team} />
       {recent.length > 0 && (
         <section>
           <h2>{tr('Recent sessions', 'Sessões recentes')}</h2>
           <div className="list">{recent.map((s) => <SessionRow key={s.id} team={team} session={s} />)}</div>
         </section>
       )}
+      <Roles key={`roles-${team.id}`} team={team} />
+      <Agents key={`agents-${team.id}`} team={team} />
       <Manage key={team.id} team={team} />
     </>
-  );
-}
-
-/** Uma secretária da sala: quem é o agente, em que está a trabalhar e se precisa de alguma coisa. */
-function Desk({ team, session }: { team: Team; session: Session }) {
-  const state = sessionState(session);
-  const agent = team.agents.find((a) => a.id === session.agent)?.label ?? session.agent;
-  return (
-    <Link className={`desk ${state.tone}`} to={`/teams/${team.id}/sessions/${session.id}`}>
-      <span className="avatar" aria-hidden="true">{agent.slice(0, 1)}</span>
-      <span className="grow">
-        <strong className="ellipsis">{session.title}</strong>
-        <small className="ellipsis">{agent}{session.model && ` · ${session.model}`} · {ago(session.createdAt)}</small>
-        <span className="desk-state"><Dot tone={state.tone} /> {(state.tone === 'needs' && session.activityMessage) || state.text}</span>
-      </span>
-    </Link>
   );
 }
 

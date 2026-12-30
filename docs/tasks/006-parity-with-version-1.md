@@ -16,21 +16,16 @@ Version 1 is no longer needed.
 Two applications over the same data are confusing, and version 1 only works on the PC itself.
 
 ## Âmbito
-- Inclui: the list below, in this order; each item can be delivered separately.
+- Inclui: the check by the user and the removal of version 1.
 - Não inclui: the external window, unless the user asks for it.
 
 ## Onde mexer
-- Token usage: `src/usage.ts`.
-- Profiles, accounts and login in the terminal: `src/accounts.ts`, `login` in `src/sessions.ts`.
-- Model list and origin of the defaults: `src/models.ts`.
-- Registering and archiving projects: `src/config.ts`.
-- Organise mode and instruction categories: `src/prompt.ts`.
-- Last choice per task, preview, paginated tasks: `src/server.ts`, `public/app.js`.
+- Version 1: `src/`, `public/`, `test/`, `package.json`, `iniciar.cmd`.
 
 ## Abordagem sugerida
-1. Start with token usage: limits (010) and cost decisions depend on it.
-2. Port with the corresponding tests from `test/`.
-3. The runner only reads the local data today; writing it (registering projects, profiles) needs explicit commands in `IRunnerClient`, never generic file writing.
+1. All features are implemented and described in "Online platform" of `docs/CONTEXT.md`: token usage, profiles and login, model list, registering and archiving projects, Organise mode, instruction categories, preview, last choice per task and paginated tasks.
+2. The hub and the runner were connected to the data folder of version 1 on 2026-12-30: six real projects were read (context, changes, files, accounts) and nothing changed on disk. No agent was launched on them yet.
+3. The user checks them on real projects, with a real agent. Port or drop whatever is missed.
 4. At the end, with approval, remove `src/`, `public/`, `test/`, `package.json` and `iniciar.cmd`, and rewrite `README.md` and `CONTEXT.md`.
 
 ## Critérios de aceitação

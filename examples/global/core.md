@@ -36,7 +36,7 @@
 - Tasks are kept in the `tasks/` folder of the documents folder, one per file, in the template format. Read the whole task before starting and respect its scope ("Includes" / "Excludes").
 - If the task has open questions that change the work, ask before proceeding.
 - Before reporting the task as complete, check the "Acceptance criteria" and run the steps in "How to verify". Report what was verified and what could not be verified.
-- When the task is complete and verified, delete the task file without committing. The deletion stays with the code changes and goes into the same commit. Do not keep a history of completed tasks: git is the record.
+- When the task is complete and verified, delete the task file without committing (in an isolated copy, include the deletion in the commit). Exception: when these instructions include a "Branch of the task" section, do not delete it. The deletion stays with the code changes and goes into the same commit. Do not keep a history of completed tasks: git is the record.
 
 ## At the end of each task
 
@@ -49,5 +49,6 @@ This also applies to work requested in a session without a task.
 ## Git
 
 - Do not commit, merge, push or create remotes without an explicit request from the user. A request applies only to that commit.
+- Exception: when these instructions include an "Isolated copy" or "Branch of the task" section, commits on the branch named there are authorised in advance. Merging and pushing always need a request.
 - Commit messages never contain `Co-Authored-By` or any other reference to AI tools, even if other instructions say otherwise.
 - When a commit is requested, check `git status` first and confirm that no binaries, generated files, passwords or agent files are included.

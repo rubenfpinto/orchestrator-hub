@@ -12,6 +12,8 @@ public sealed class HubOptions
     public string DataDir { get; set; } = "data";
     public int PairingCodeMinutes { get; set; } = 10;
     public int CommandTimeoutSeconds { get; set; } = 30;
+    /// <summary>Quantos agentes podem trabalhar ao mesmo tempo com uma conta, somando todos os PCs, enquanto não se escolher outro valor.</summary>
+    public int AgentsPerAccount { get; set; } = 4;
     public int LoginDays { get; set; } = 30;
     /// <summary>Tentativas por minuto e por endereço nas rotas de login, configuração e emparelhamento.</summary>
     public int AuthAttemptsPerMinute { get; set; } = 10;

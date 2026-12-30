@@ -14,7 +14,12 @@ public sealed record TeamView(
     DateTime? LastSeenAt,
     IReadOnlyList<ProjectInfo> Projects,
     IReadOnlyList<AgentInfo> Agents,
-    IReadOnlyList<SessionInfo> Sessions);
+    IReadOnlyList<SessionInfo> Sessions,
+    DailyUsage? Usage,
+    int AgentLimit,
+    IReadOnlyList<DailyUsage> UsageBefore,
+    int LaunchDelaySeconds,
+    IReadOnlyList<RoleInfo> Roles);
 
 /// <summary>Estado em memória de cada PC: a ligação actual e o último retrato que enviou.</summary>
 public sealed class TeamRegistry(IHubContext<RunnerHub, IRunnerClient> runners, IOptions<HubOptions> options)
@@ -23,6 +28,7 @@ public sealed class TeamRegistry(IHubContext<RunnerHub, IRunnerClient> runners, 
     {
         public string? ConnectionId;
         public RunnerSnapshot? Snapshot;
+        public DateTime OfflineSince;
     }
 
     private readonly ConcurrentDictionary<Guid, State> _teams = new();
@@ -47,6 +53,7 @@ public sealed class TeamRegistry(IHubContext<RunnerHub, IRunnerClient> runners, 
         {
             if (state.ConnectionId != connectionId) return false;
             state.ConnectionId = null;
+            state.OfflineSince = DateTime.UtcNow;
             return true;
         }
     }
@@ -72,6 +79,35 @@ public sealed class TeamRegistry(IHubContext<RunnerHub, IRunnerClient> runners, 
         }
     }
 
+    // ---------------------------------------------------------------- limite por conta
+
+    /// <summary>Dá tempo a que a sessão apareça no retrato do PC.</summary>
+    private static readonly TimeSpan ReservationTime = TimeSpan.FromMinutes(2);
+    /// <summary>Os agentes não param quando a ligação cai, mas um PC desligado não pode ocupar a conta para sempre.</summary>
+    private static readonly TimeSpan OfflineTime = TimeSpan.FromMinutes(10);
+    private readonly Dictionary<string, (string Account, DateTime Until)> _reservations = [];
+
+    /// <summary>Dá um lugar da conta a uma sessão, se houver. Conta os agentes a trabalhar em todos os PCs.</summary>
+    public bool Reserve(string account, string sessionId, int max)
+    {
+        var now = DateTime.UtcNow;
+        lock (_reservations)
+        {
+            var sessions = new List<SessionInfo>();
+            foreach (var state in _teams.Values)
+                lock (state)
+                    if (state.Snapshot is { } snapshot && (state.ConnectionId is not null || now - state.OfflineSince < OfflineTime)) sessions.AddRange(snapshot.Sessions);
+            // Já lançadas, ou que falharam: conta o que o retrato diz.
+            var known = sessions.Where(s => s.Status != SessionStatus.Queued).Select(s => s.Id).ToHashSet();
+            foreach (var old in _reservations.Where(r => r.Value.Until < now || known.Contains(r.Key)).Select(r => r.Key).ToList()) _reservations.Remove(old);
+            var used = sessions.Where(s => s.UsesSlot && s.Account == account).Select(s => s.Id)
+                .Concat(_reservations.Where(r => r.Value.Account == account).Select(r => r.Key)).Where(id => id != sessionId).Distinct().Count();
+            if (used >= max) return false;
+            _reservations[sessionId] = (account, now + ReservationTime);
+            return true;
+        }
+    }
+
     public void Remove(Guid teamId) => _teams.TryRemove(teamId, out _);
 
     public TeamView View(Team team)
@@ -81,7 +117,7 @@ public sealed class TeamRegistry(IHubContext<RunnerHub, IRunnerClient> runners, 
         {
             var s = state.Snapshot;
             return new TeamView(team.Id, team.Name, team.MachineName, state.ConnectionId is not null, team.LastSeenAt,
-                s?.Projects ?? [], s?.Agents ?? [], s?.Sessions ?? []);
+                s?.Projects ?? [], s?.Agents ?? [], s?.Sessions ?? [], s?.Usage, s?.AgentLimit ?? 0, s?.UsageBefore ?? [], s?.LaunchDelaySeconds ?? 0, s?.Roles ?? []);
         }
     }
 

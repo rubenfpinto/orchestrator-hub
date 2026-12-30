@@ -22,8 +22,8 @@ Under development in `server/` and `web/`; the plan is in [ROADMAP.md](ROADMAP.m
 Browser / phone (PWA) ──► Hub (one, online) ◄── outbound connection ── Runner (one per PC) ──► agents, repositories, logins
 ```
 
-- **`server/Orchestrator.Hub`** (ASP.NET Core 10, SignalR, SQLite through EF Core): login, teams, push notifications, audit log and relay between browsers and PCs. It also serves the compiled interface. It stores no code, credentials or terminal output; project documents and terminal output only pass through it.
-- **`server/Orchestrator.Runner`** (.NET 10, Windows): starts the agents in pseudo-terminals (ConPTY) and keeps the sessions. It reads the same local data as version 1 (`settings.json`, `agents.json`, `global/`, `projects/`) and never writes to it. Its own state is in `%LOCALAPPDATA%/Orchestrator/Runner`.
+- **`server/Orchestrator.Hub`** (ASP.NET Core 10, SignalR, SQLite through EF Core): login, teams, push notifications, audit log and relay between browsers and PCs. It also serves the compiled interface. It stores no code, credentials, conversations or terminal output; they and the project documents only pass through it.
+- **`server/Orchestrator.Runner`** (.NET 10, Windows): starts the agents in pseudo-terminals (ConPTY) and keeps the sessions. It reads the same local data as version 1 (`settings.json`, `agents.json`, `global/`, `projects/`). It writes only the profiles in `agents.json` and `projects/<X>/project.json` (registering and archiving), through specific commands that keep the fields it does not know. Its own state is in `%LOCALAPPDATA%/Orchestrator/Runner`.
 - **`server/Orchestrator.Contracts`**: messages between both. `IRunnerClient` is the complete list of commands a PC accepts.
 - **`server/Orchestrator.Tests`**: unit, security and end-to-end tests with a real hub, runner and terminal, and a fake agent.
 - **`web/`** (React, TypeScript, Vite): the PWA. `npm run build` writes to `server/Orchestrator.Hub/wwwroot`, which is not in git.
@@ -36,15 +36,68 @@ How it works:
 - Hosts and hooks run from a copy of the program in `program/<version>` in the state folder, so that running agents do not lock the files of the runner. Unused copies are removed.
 - The settings of each PC are in `settings.json` in the state folder, outside the program folder. They override `appsettings.json`; environment variables and the command line override both.
 - The installed runner is started by a scheduled task of the user (`Setup/Autostart.cs`), at login and again within 5 minutes if it stops. It is not a Windows service, because a service does not see the agent logins.
+- **Isolated copies** (`Workspace/IsolatedCopies.cs`) follow [version 1](#several-agents-in-the-same-project): same folders, branch names and conditions for a merge. The differences:
+  - The agent may commit on its own `orch/...` branch without asking. The rule is added to the instructions by `Prompts.cs`, so it also applies where `global/` was created before this change. Merge and push still need the user.
+  - The copy starts from the last commit, so a task file with uncommitted changes is refused.
+  - A resumed session continues in the same copy. While any session runs in a copy, it cannot be integrated or deleted.
+  - Deleting a copy with commits or files that are not integrated needs a second confirmation. Merges and deletions go to the audit log.
+  - Without `devRoot` in `settings.json`, the copies are created in `.worktrees` next to the repository.
+  - The hub receives branches, commit titles and file names, never the paths of the copies.
+- **Token usage** (`Sessions/ClaudeUsage.cs`) is read from the conversation files of Claude Code, for agents with `"usage": "claude-transcript"`, with the same meaning as in [version 1](#token-usage). "Usage today" uses the time of each response, so a conversation that lasts several days is divided correctly, and a resumed conversation counts once. Only the totals are sent to the hub.
+- **Profiles** (`Workspace/Accounts.cs`) work as in [version 1](#profile-accounts). The accounts are requested from the PC when "Agents and accounts" is opened on the team page: e-mail address, organisation and plan pass through the hub and are not stored there. A login is a session of kind `Login`; when it ends, the account is read again. The ID and the login folder of a new profile come from its name and do not change when it is renamed.
+- **Registering projects** (`LocalData.ProjectFolders`, `AddProject`, `ArchiveProject`): the hub receives only the names of the folders in `devRoot` that are not registered, when the user opens "Add project", and answers with one of those names, never a path. Without `devRoot`, it is the folder that contains the Orchestrator folder. Folder names with characters other than letters, digits, spaces, `.`, `_` and `-` are not listed.
+- **Organise mode and instruction categories** (`Workspace/Prompts.cs`) work as in version 1: "New session" offers a free session or [Organise](#organise-mode), which is suggested when the project has no `CONTEXT.md`. A launch without a choice of categories uses those of the project that still exist; a chosen category that does not exist is refused. A mode does not start if its file is missing from `global/modes/`.
+- **Preview** (`SessionManager.Preview`): builds the launch with the same code as the start and creates nothing. The instructions and the first message pass through the hub, which does not store them; the paths of the PC are shortened (`<project>`, `<Orchestrator>`, `<session>`, `~`).
+- **Last choice per task** (`Sessions/TaskChoices.cs`): agent, profile, model, effort and categories, kept on the PC in `choices.json`, in the state folder of the runner. The choices of version 1 are not imported.
+- **Models** (`Workspace/ModelCatalog.cs`): the launch form requests the models and efforts of the selected profile, with the value and origin of the defaults, by the same rules as version 1. The organisation ID that selects the catalogue stays on the PC. If the PC does not answer, the form uses the list in `agents.json`.
 - A new runner talks to older hosts: in the pipe messages (`HostMessage`), fields and types may only be added.
 - Session states come from the hooks of Claude Code, which run `Orchestrator.Runner hook <session folder>`. They use no tokens.
+- **Chat** (`Sessions/ClaudeChat.cs`, `web/src/chat.tsx`): the first view of a session whose agent has `"usage": "claude-transcript"`. It is read from the conversation file of Claude Code, from the end, in pages; the browser asks every 1.5 seconds for what is new. The format is not documented: lines that are not understood are ignored, and the terminal is always available. Thinking, subagents and internal messages are not shown, and long results are cut.
+- **Requests of the agent** (`Sessions/AgentRequests.cs`): the `PermissionRequest` hook runs `Orchestrator.Runner permission <session folder>`, which writes the request in `requests/` and waits for the answer. The same question stays in the terminal, and the first answer counts, so it can always be answered there, also with the hub or the runner off. It covers permissions, questions (`AskUserQuestion`) and plans (`ExitPlanMode`).
+  - The hub sends only the ID of the request and a choice. The rules and the input come from the request on the PC. "Allow in this session" uses the rules suggested by Claude Code, always with the destination `session`, so nothing is written to the repository. Suggestions to change the permission mode are never offered.
+  - Everything in the request is shown. If it is too large to show, it can be allowed only in the terminal.
+  - Refusing also interrupts the agent, because with a refusal alone it may repeat the request. A message written instead of an answer is sent after the interruption.
+  - A request answered in the terminal closes through the hooks, or when its result appears in the conversation. A late answer is refused.
+  - The audit log keeps the tool and the choice, not the content.
+- **Files** (`Workspace/ProjectFiles.cs`, `web/src/files.tsx`): a tab of the project with two views, the changes and all files, for the main repository or an isolated copy. Read-only, by decision of the user: files are edited on each PC.
+  - The changes of the main repository are compared with the last commit. Those of a copy are compared with the point where it left its branch, so they include its commits.
+  - Git decides what exists, so ignored files are never shown and a project without git shows none. Names that suggest secrets (`.env`, keys, credentials) are hidden and counted. A secret inside another file is not detected.
+  - The hub sends relative paths. The runner refuses `..`, absolute paths, and symbolic links and junctions. Files over 512 KB and binary files are not shown.
+  - A renamed file appears as one deleted and one new file.
+- **Task board** (`Sessions/TaskBoard.cs`, `SessionManager.Board.cs`, `Workspace/TaskBranches.cs`, `web/src/board.tsx`): one per project and a global one, with the same state. Columns: not on the board, to do, in progress, in review, done. Only `pronta` tasks are listed.
+  - **One branch per task, in the project folder**, by decision of the user. When a task starts, the runner creates `orch/<task>` from the branch the folder is on (from the original one, if that is the branch of another task) and the agent commits on it. The launch is refused when there are uncommitted changes; the file of the task itself does not count.
+  - A folder has only one branch at a time, so the next task of the project waits (`WaitReason.Folder`) until the current one is done or goes back to "to do". `StartSessionRequest.Parallel` skips the wait, only on explicit request: the task then shares the folder and the branch of the one that is running, and the branch is integrated with the last of them. Tasks that share the branch do not wait for each other, for example to be reviewed.
+  - Moving a card to "in progress" or "in review" shows a notice with a countdown (`boardCountdownSeconds` in `settings.json`, 8 by default), which starts an agent with the last choice. The countdown belongs to the open page: leaving it cancels the launch.
+  - A task moves by itself to "in review" when its agent stops with everything committed and at least one commit on the branch. The reviewer is started only on request, with `global/modes/review.md`; if the local data does not have that file yet, the one that comes with the program is used.
+  - "Done" is the approval of the user to integrate: one merge commit into the original branch, which also deletes the task file. Nothing is pushed. On a conflict everything returns to what it was and the task stays in review. It is refused while an agent is at work in the folder.
+  - The state is in `board.json`, in the state folder of the runner and not in the hub, because it goes with the branches of that PC and must advance without the hub. The `status` in the task file does not change.
+  - Starting a task from the list follows the same rules. The isolated copy remains as an option when starting an agent by hand, and does not use the board.
+- **Roles** (`Workspace/Roles.cs`, `global/roles/<id>.md`, `web/src/roles.tsx`): instructions, model, effort and whether the agent may edit files. Included: developer, reviewer, architect, designer, tests, documentation and manager. A new file adds a role; without a local file, the one that comes with the program is used.
+  - Without a choice, a task gets the developer, a review the reviewer and detailing the architect. Free sessions and Organise get none. Order for model and effort: the form, the last choice for the task, the role, the account. The model of a role is ignored if the account does not offer it.
+  - `canEdit: false` denies `Edit`, `Write` and `NotebookEdit` in the settings of the session, also when it is resumed. The agent can still change files through commands, and keeps the connectors of the account. For agents other than Claude Code it is only an instruction.
+  - The hub can change the fixed fields of a role and restore the original, by decision of the user; it cannot set commands or paths, or create roles. A change based on an old version is refused. The audit log keeps the role, not the content. Running agents are not affected.
+- **Manager** (`Sessions/SessionManager.Manager.cs`, `SessionManager.ManagerTools.cs`, `ManagerServer.cs`, `ManagerPlans.cs`, `web/src/manager.tsx`): one session per project (`SessionKind.Manager`), Claude Code only. It proposes a plan; after the approval it starts the steps in order, asks for corrections and asks the user to integrate.
+  - It has no shell, no editing tools and no subagents. It starts agents only through the MCP server `Orchestrator.Runner manager {session folder}`, which exchanges files with the runner through the session folder. The rules are in the runner, not in the instructions: a step outside the approved plan, out of order or beyond the limits (`PlanSteps`, `PlanRounds`, `PlanMessages`) is refused, and so is a request to integrate before the review in the plan. The connectors of the account remain, by decision of the user, and are not covered by these rules.
+  - An approval is valid for one version of the plan. Stopping a plan does not stop the agents at work. Only the user integrates, from the card or the board.
+  - The file of a new task is written when its step starts, with the approved text: uncommitted files would block the other tasks. The task files written by a plan do not count as changes of the user.
+  - Notices (approved, finished, stopped, integrated) are joined and typed only while the manager waits and the user is not writing. If its session was interrupted, for example by a restart of the PC, it is reopened once.
+  - The plan is in `plans.json`, in the state folder of the runner. The hub records the approval in the audit log, not the content. The manager does not use a slot, a place in the queue or the folder.
+- **Team room** (`web/src/room.tsx`, `room-art.ts`): one illustrated room per project with open sessions, or with one that failed in the last 4 hours and was not replaced. The look of a character comes from the session identifier. The drawings are inserted as HTML, so they contain only text from `room-art.ts`.
+- **Limits and queue** (`Sessions/SessionManager.Queue.cs`, `AgentLimits.cs`, `web/src/pages/Limits.tsx`): what exceeds a limit waits in the queue and starts by itself.
+  - Only agents at work count (`SessionInfo.UsesSlot`), by decision of the user. When the user answers an agent it continues at once, so there can be more agents than the limit for a while; no new one starts meanwhile. Resuming a session does not pass through the queue either.
+  - An agent without activity hooks (Codex, Antigravity) counts until it ends, because its state is unknown.
+  - The runner enforces the limits of the PC and of each project (`limits.json`). The hub enforces the one of the account, adding up all PCs. Without the hub nothing leaves the queue.
+  - An account is identified by a hash of the program and the e-mail, equal on every PC. The hash hides the e-mail but does not protect it from someone who guesses it. When the agent cannot tell its account, the profile of that PC counts as one account.
+  - The queue is kept on the PC and survives a restart. Each PC has its own order. A session blocked by one limit does not delay those that wait for another. The request is checked again, and the isolated copy created, only when the session starts.
+  - A PC that lost its connection still counts for the account during 10 minutes. After a restart of the hub, a PC counts only after it reconnects.
+  - The runner keeps the token totals of the last 7 days (`usage.json`). What an agent spends while the runner is off is not added to past days.
 - SQLite was chosen because there is one user and one hub process, and it needs no separate server. Access goes through EF Core.
 
 Security (whoever enters the hub can run code on every PC):
 - One account, created with a code shown in the hub console, always with a second factor. Lockout after 5 failures and a rate limit per address.
 - State changes and the real-time connection are accepted only from the page itself (`Origin` check).
 - Pairing codes work once and expire. The hub stores only the hash of the runner token; on the PC it is encrypted for the Windows account (DPAPI). Removing a team closes its connection immediately.
-- The runner accepts only project, task and agent names that exist in its own configuration, never paths.
+- The runner accepts only project, task and agent names that exist in its own configuration, never paths. The only exception is reading the files of a project, with relative paths that git must know.
 - The hub listens on `127.0.0.1` and needs an HTTPS proxy in front of it. Forwarded headers are accepted only from the same machine.
 - The `data/` folder of the hub contains the database and the signing keys, and must be protected and backed up.
 
@@ -63,9 +116,13 @@ Where to add things:
 - **Interface texts:** written where they are used, in both languages, with `tr('English', 'Português')`.
 
 Known limitations of the platform:
-- There is no limit on the number of agents.
+- The hub waits 30 seconds for a command (`Hub:CommandTimeoutSeconds`). Creating a copy of a very large repository can take longer: the browser shows a timeout, but the PC finishes the work and the session appears.
 - The hub keeps the projects and sessions of a PC in memory only: after the hub restarts, a PC that is off appears without them until it connects.
 - The size of the terminal is shared: with two devices on the same session, the last one to resize it decides.
+- A command allowed in the terminal stays as an open request in the hub until it finishes, because Claude Code reports nothing before that.
+- The folder trust question can only be answered in the terminal, where "No, exit" is selected first.
+- After a plan is approved, the agent returns to the permission mode it had before, which may accept edits without asking.
+- Codex and Antigravity have no chat, only the terminal.
 - The hook starts a .NET process after every tool call of the agent (225 to 700 ms measured).
 - The interface has no automated tests in the repository; it was checked in a real browser, at PC and phone width.
 
@@ -117,7 +174,7 @@ The rules are in `global/core.md` and apply to every agent:
 - **Commit messages contain no `Co-Authored-By` line or other reference to AI tools.** For Claude Code this is also enforced through the session settings (`attribution`). For other agents it depends on the rule.
 - **At the end of each task the agent asks whether a short summary of the work is wanted, and does nothing else.** The summary is written in English.
 - Commit messages are written in English.
-- "Integrate with agent" is the only exception: pressing that button is the request for that merge.
+- Exceptions: pressing "Integrate with agent" is the request for that merge, and in the [online platform](#online-platform) an agent in an isolated copy may commit on its own `orch/...` branch.
 
 ## Structure of the Orchestrator
 
@@ -261,6 +318,7 @@ Antigravity has no account command. The application runs `agy models` (the `prob
 - `envRemove` (environment variables not passed to agents, such as those a Claude Code session leaves in the environment);
 - `docsDirs` (`["docs", ""]`: repository folders searched for the project documents, in order; `""` = root);
 - `tasksPerPage` (default 20);
+- `boardCountdownSeconds` (default 8, online platform only): wait before the task board starts an agent;
 - `language` (`en` | `pt`, default `en`): language of the interface and of the server messages, changed with the EN / PT selector at the bottom of the sidebar.
 
 **`agents.json`**: one agent per key (`claude`, `codex`, `antigravity`):

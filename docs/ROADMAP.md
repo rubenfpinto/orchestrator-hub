@@ -1,15 +1,16 @@
 # Orchestrator — roadmap
 
-Updated: 2026-12-29. The design is described in [CONTEXT.md](CONTEXT.md).
+Updated: 2026-12-30. The design is described in [CONTEXT.md](CONTEXT.md).
 
 ## Current status
 
 - **Online platform in progress** (branch `platform-dotnet`, folders `server/` and `web/`): .NET 10 hub and runner with a React PWA.
-- **What works:** account with two-factor login, pairing of PCs, projects and tasks, start / resume / stop of agents, agents that survive a restart of the runner, terminal on PC and phone, session states, push notifications, first team room, runner installer.
-- **What was not tested:** a real AI agent, a real phone and push service, the hub on Linux, more than one PC, the runner installer on a clean PC and after a real Windows login. Everything was tested with a fake agent on one Windows PC.
+- **What works:** account with two-factor login, pairing of PCs, projects and tasks, start / resume / stop of agents, agents that survive a restart of the runner, terminal on PC and phone, session states, push notifications, runner installer, isolated copies with integration from the hub, token usage per session and per day, profiles with login from the hub, model list of each account, registering and archiving projects, Organise mode and instruction categories, preview, last choice per task, paginated tasks, chat with approvals and questions answered from the hub, changes and files of a project (read-only), limits per PC, project and account with a queue, tokens per project, per role and per day, task board per project and global with one branch per task and a review mode, roles editable on the PC and in the hub, illustrated room per project.
+- **Tested with the real Claude Code** (2.1.358, Haiku, in a throwaway repository): folder trust, chat, permissions, questions, plan approval, stop, resume, a restart of the hub and the runner with an open request, and one task through the whole board (commit on its branch, automatic move to review, review by an agent, completion), and the reviewer, which had no `Edit`, `Write` or `NotebookEdit` tool, also after being resumed. The manager too: one plan with a new task and its review, from the request to the integration, without permission requests. Everything else was tested with a fake agent, on one Windows PC.
+- **What was not tested:** the manager with the real Claude Code in a plan with corrections, several tasks or steps in parallel, a real phone and push service, the hub on Linux, more than one PC, a real agent login, a real agent in an isolated copy, conflicts and tasks in parallel with real agents, the runner installer on a clean PC and after a real Windows login.
 - **Hosting decided:** the hub runs on a separate mini PC with Linux, reached through Tailscale. It is installed at the end, by decision of the user.
 - **How to continue:** read "Online platform" in [CONTEXT.md](CONTEXT.md#online-platform), then follow the order in "Order of work" below. Each step has a file in [tasks/](tasks/).
-- **Tests of the platform:** 35 pass and 1 is skipped (`dotnet test server/Orchestrator.Tests`). The skipped one installs, updates and uninstalls the runner; see [deploy/runner/README.md](../deploy/runner/README.md).
+- **Tests of the platform:** 87 pass and 1 is skipped (`dotnet test server/Orchestrator.Tests`). The skipped one installs, updates and uninstalls the runner; see [deploy/runner/README.md](../deploy/runner/README.md).
 - **Version 1 remains in use** until the platform reaches parity (task 006).
 
 Version 1:
@@ -28,14 +29,10 @@ Target workflow: the user opens the hub, chooses a team (PC) and a project, and 
 
 | Order | Task | Can start |
 |---|---|---|
-| 1 | 005 Isolated copies and integration | Now |
-| 2 | 006 Parity with version 1, starting with token usage | Now |
-| 3 | 007 Interface mock-up | Now, with the user |
-| 4 | 008 Chat, 009 Files, 010 Limits, 011 Board | See each task |
-| 5 | 012 Roles, 013 Releases | 012 after 010; 013 after 001 |
-| 6 | 014 Manager | After 012 |
-| 7 | 001 Hub on the mini PC | At the end, by decision of the user |
-| 8 | 002 Real agent and phone | After 001; the part without the phone can be done earlier |
+| 1 | 006 Parity with version 1 (features done; left: use it on real projects, then remove version 1 with approval) | Now |
+| 2 | 013 Releases | After 001 |
+| 3 | 001 Hub on the mini PC | At the end, by decision of the user |
+| 4 | 002 Real agent and phone | After 001; the part without the phone can be done earlier |
 
 Tasks marked `por-detalhar` must be detailed with the user before any code is written. When a task is complete, delete its file, tick its item below and update "Current status".
 
@@ -45,8 +42,10 @@ Tasks marked `por-detalhar` must be detailed with the user before any code is wr
 - One team per PC. Teams do not see each other; only the hub sees all of them.
 - Installable PWA with mandatory two-factor login and push notifications.
 - A role (architect, frontend, developer, tests, documentation, deploy) is a profile of instructions, model and effort, started only when a task needs it. By default one developer and one reviewer work on a task.
-- One manager per project, idle until it receives a message or an agent finishes. It receives summaries, not logs.
-- Limits are enforced by code, not by the agents: per project, per PC and per account.
+- One manager per project, idle until it receives a message or an agent finishes. It receives summaries, not logs. After the user approves its plan it follows it alone; anything outside the plan, merge and push need approval.
+- Agents keep the connectors of the account (Notion, browser, ...), also when the manager starts them.
+- Limits are enforced by code, not by the agents: per project, per PC and per account. Defaults: 2, 3 and 4. An agent waiting for the user does not count.
+- A task runs in the project folder, on its own branch, one at a time per project. In parallel only when the user orders it, or when the manager finds that small tasks allow it.
 - Agents may commit on their own `orch/...` branches. Merge and push still need the approval of the user.
 
 **Stage 1 — Remote access**
@@ -59,25 +58,32 @@ Tasks marked `por-detalhar` must be detailed with the user before any code is wr
 - [ ] Test push on a real phone and a session with a real agent (002).
 - [x] Terminals in a separate process, so that updating or restarting the runner does not stop the agents.
 - [x] Runner installer (Inno Setup), with automatic start at Windows login.
-- [ ] Isolated copies and integration (005).
-- [ ] Parity with version 1 (006): Organise mode, profiles and login, token usage, model list, registering projects, external window.
+- [x] Isolated copies and integration: agents commit on their own `orch/...` branch; merge, integration agent and deletion from the hub.
+- [x] Token usage per session, and per profile and day.
+- [x] Profiles: account of each one, login in the terminal, create, rename and make default.
+- [x] Model list of the selected profile, with the value and origin of the defaults.
+- [x] Registering and archiving projects from the hub.
+- [x] Organise mode and instruction categories.
+- [x] Preview, last choice per task and paginated tasks.
+- [ ] Parity with version 1 (006): checked by the user on real projects; version 1 removed with approval. The external window was left out unless the user asks for it.
 
 **Stage 2 — Chat and files**
-- [ ] Interface mock-up for chat, board and room, approved before it is built (007).
-- [ ] Chat view built from the conversation files of the agent; approve permissions without using the terminal (008).
-- [ ] File explorer, read-only at first, limited to the project folders and without secrets (009).
+- [x] Interface mock-up for chat, board, room, files and limits, approved by the user (`docs/design/mockup/`).
+- [x] Chat view built from the conversation files of the agent; permissions, questions and plans answered without using the terminal.
+- [x] Changes and all files of a project, read-only (files are edited on each PC), limited to the project folders and without secrets.
 - [ ] Passkeys as an alternative to the authenticator code.
 
 **Stage 3 — Limits and board**
-- [ ] Limits and queue per project, PC and account (010).
-- [ ] Task board (011; see Phase 3).
+- [x] Limits and queue per project, PC and account, set in the hub. Tokens per project and per day.
+- [x] Task board per project and global, with one branch per task, countdown before each launch and review mode.
 
 **Stage 4 — Roles**
-- [ ] Roles, reviewer, commits on `orch/...` branches (the rule itself changes in 005), full team room (012).
+- [x] Roles, reviewer, illustrated team room.
 - [ ] Release process: one fixed script per project type (tests, version, build, installer, checksum, notes, installation guide), started by a `/release` skill (013).
 
 **Stage 5 — Manager**
-- [ ] Manager per project (014; see Phase 3).
+- [x] Manager per project: conversation, approved plan, tools, notices, request to integrate.
+- [x] One short plan with the real Claude Code (Haiku).
 
 ## Phase 1 — Version 1
 
@@ -136,29 +142,10 @@ Project by project, always with a table per file (keep / move to the Orchestrato
 ## Phase 3 — After version 1
 
 - [x] When a task is complete, the agent deletes the task file without committing; the deletion goes into the same commit as the code.
-- [ ] **Task board** with the tasks of every project:
-  - Columns: To do, In progress, In review, Done. Tasks not yet on the board are listed alongside, filterable by project, and are dragged onto the board.
-  - The application watches the `tasks/` folders of every repository and updates the board when a task changes.
-  - When a task changes column, a notice with a countdown (a few seconds, configurable) offers "Launch now" and "Cancel". At the end of the countdown the application opens a terminal in the project:
-    - **In progress:** an agent carries out the task, as with "Start task", using the stored assignment (agent, profile, model, effort).
-    - **In review:** an agent reviews the work, with new instructions in `global/modes/review.md`: it inspects the diff, checks the acceptance criteria and runs "How to verify". It may be a different agent or model from the one that did the task.
-    - **Done:** no terminal. The application deletes the task file, if it still exists, and shows the work summary.
-  - Automatic transition: when the execution agent finishes, the task moves to "In review".
-  - Decisions taken:
-    - **The column of each task is stored only in the Orchestrator** (`projects/<X>/`), not in the repository. The task `status` in the repository does not change with the board.
-    - **One board per project**, on the project page, and a **global board** with the tasks of every project. On the global board each project has a colour (on the card and in a project filter). Both show the same state.
-    - **Task deletion:** the execution agent no longer deletes the task. The review agent or the application deletes it:
-      - if everything is correct, the reviewer reports it, asks whether the user wants to test, and asks for permission to delete the task; it deletes it only after approval;
-      - the application deletes it when it moves to "Done", if it still exists.
-
-      The "Tasks" section of `core.md` changes when the board and `review.md` exist.
-    - **`por-detalhar` tasks are not listed for the board.** They are detailed first; only `pronta` tasks can be dragged.
-    - **Main repository or isolated copy:** chosen at launch time. The task card offers the choice when it is dragged to "In progress", next to the countdown notice.
-  - It covers part of what the project manager would do, at a lower cost. The board comes first; the manager is reconsidered afterwards.
-  - **When:** after several projects have been organised in Phase 2.
-- [ ] **Manager per project** (deferred because of its usage cost; individual agents are tried first). The idea:
+- [x] **Task board**: built in the online platform. See "Task board" in [CONTEXT.md](CONTEXT.md#online-platform).
+- [x] **Manager per project**: done in the online platform (Stage 5). The original idea:
   - One Claude chat per project, in the main repository and in the browser terminal, switchable and configurable (agent, profile, model, effort) in the project settings.
-  - Launching a task sends the request to the manager, which launches the agents, always in isolated copies, through Orchestrator tools (MCP server: launch, list, agent summary, send message, integrate, delete copy, stop).
+  - Launching a task sends the request to the manager, which launches the agents through Orchestrator tools (MCP server: launch, list, agent summary, send message, integrate, delete copy, stop).
   - Rules: **it asks for authorisation before integrating**; **it launches only what it is asked to**, or asks whether a task should be split.
   - To limit usage: Sonnet by default; notified only when an agent finishes or exits (permissions go to the user); receives summaries (state, commits, files) instead of logs; queued requests are delivered only when it is waiting.
   - Before deciding: measure the usage of individual agents in "Usage today".

@@ -1,11 +1,18 @@
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { api, type CommandResult, type TerminalSnapshot } from '../api';
 import { errorText, tr } from '../i18n';
-import { isRunning, useLive } from '../live';
-import { ConfirmButton, Dot, ErrorText, sessionState, useAction } from '../ui';
+import { isQueued, isRunning, useLive } from '../live';
+import { ChatView, submitMessage } from '../chat';
+import { Composer } from '../composer';
+import { CopyPanel } from '../copy';
+import { ManagerButton, PlanView } from '../manager';
+import { QueueActions } from '../queue';
+import { roleName } from '../role-name';
+import { ConfirmButton, Dot, Empty, ErrorText, sessionState, sessionTitle, useAction } from '../ui';
+import { SessionUsage } from '../usage';
 
 const ESC = '\x1b';
 /** Teclas que um teclado de telemóvel não tem e que os menus dos agentes usam. */
@@ -18,12 +25,13 @@ const KEYS: [string, string, string][] = [
   ['Ctrl C', '\x03', 'Control C'],
   ['Enter', '\r', 'Enter'],
 ];
-/** O agente precisa de receber o texto colado antes do Enter, senão trata-o como mais uma linha. */
-const SUBMIT_DELAY_MS = 80;
 
 export function SessionPage() {
   const { teamId, sessionId } = useParams();
-  const { teams } = useLive();
+  const { teams, connection, connected } = useLive();
+  /** A sessão que se está a ver no terminal em vez da conversa. */
+  const [terminalOf, setTerminalOf] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const navigate = useNavigate();
   const { busy, error, run } = useAction();
   const team = teams!.find((t) => t.id === teamId);
@@ -36,6 +44,12 @@ export function SessionPage() {
       : <p className="banner">{tr('Waiting for this PC to connect…', 'À espera que este PC se ligue…')}</p>;
   }
   const state = sessionState(session);
+  const showChat = session.hasChat && terminalOf !== session.id;
+  const available = connected && team.online;
+  const queued = isQueued(session);
+  const project = session.kind === 'Manager' ? team.projects.find((p) => p.id === session.projectId) : undefined;
+  const send = (data: string) =>
+    void connection.invoke('SendInput', team.id, session.id, data).then(() => setProblem(null), () => setProblem(errorText('team_offline')));
   const resume = async () => {
     const next = await api.resume(team.id, session.id);
     await navigate(`/teams/${team.id}/sessions/${next.id}`, { replace: true });
@@ -44,28 +58,38 @@ export function SessionPage() {
     <div className="session">
       <header className="page-head">
         <Link className="back" to={`/teams/${team.id}`}>{team.name}</Link>
-        <h1 className="ellipsis">{session.title}</h1>
+        <h1 className="ellipsis">{sessionTitle(session)}</h1>
         <span className="tag"><Dot tone={state.tone} /> {state.text}</span>
+        {session.role && !project && <span className="tag">{roleName(team, session.role)}</span>}
+        {session.usage && <SessionUsage usage={session.usage} />}
         <span className="actions">
+          {session.hasChat && <button onClick={() => setTerminalOf(showChat ? session.id : null)}>{showChat ? 'Terminal' : tr('Chat', 'Conversa')}</button>}
+          {queued && <QueueActions team={team} session={session} />}
           {isRunning(session)
             ? <ConfirmButton disabled={busy || !team.online} confirm={tr('Confirm stop', 'Confirmar')} onConfirm={() => run(() => api.stop(team.id, session.id))}>{tr('Stop', 'Parar')}</ConfirmButton>
-            : session.canResume && <button disabled={busy || !team.online} onClick={() => run(resume)}>{tr('Resume', 'Retomar')}</button>}
+            : !queued && session.canResume && <button disabled={busy || !team.online} onClick={() => run(resume)}>{tr('Resume', 'Retomar')}</button>}
+          {project && !isRunning(session) && <ManagerButton team={team} project={project} fresh />}
         </span>
       </header>
-      <ErrorText>{error}</ErrorText>
-      {state.tone === 'needs' && session.activityMessage && <p className="banner needs">{session.activityMessage}</p>}
-      <TerminalView key={session.id} teamId={team.id} sessionId={session.id} online={team.online} running={isRunning(session)} />
+      <ErrorText>{error ?? problem}</ErrorText>
+      {!showChat && state.tone === 'needs' && session.activityMessage && <p className="banner needs">{session.activityMessage}</p>}
+      {session.copy && <CopyPanel key={`copy-${session.id}`} team={team} session={session} copy={session.copy} />}
+      {session.status === 'Failed' && session.error && <ErrorText>{errorText(session.error)}</ErrorText>}
+      {project && <PlanView team={team} project={project} />}
+      {queued ? <Empty>{tr('The agent starts by itself when there is a place. The isolated copy, if any, is made at that moment.', 'O agente arranca sozinho quando houver lugar. A cópia isolada, se houver, só é criada nessa altura.')}</Empty> : showChat
+        ? <ChatView key={session.id} team={team} session={session} available={available} send={send} openTerminal={() => setTerminalOf(session.id)} />
+        : <TerminalView key={session.id} teamId={team.id} sessionId={session.id} available={available} running={isRunning(session)} send={send} />}
     </div>
   );
 }
 
-function TerminalView({ teamId, sessionId, online, running }: { teamId: string; sessionId: string; online: boolean; running: boolean }) {
-  const { connection, connected } = useLive();
+function TerminalView({ teamId, sessionId, available, running, send }: { teamId: string; sessionId: string; available: boolean; running: boolean; send: (data: string) => void }) {
+  const { connection } = useLive();
+  const latestSend = useRef(send);
+  useEffect(() => { latestSend.current = send; });
   const host = useRef<HTMLDivElement>(null);
   const [terminal, setTerminal] = useState<Terminal | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const available = connected && online;
-  const send = (data: string) => void connection.invoke('SendInput', teamId, sessionId, data).catch(() => setProblem(errorText('team_offline')));
 
   useEffect(() => {
     const term = new Terminal({
@@ -124,7 +148,7 @@ function TerminalView({ teamId, sessionId, online, running }: { teamId: string; 
     const resize = ({ cols, rows }: { cols: number; rows: number }) => void connection.invoke('ResizeTerminal', teamId, sessionId, cols, rows).catch(() => {});
 
     connection.on('TerminalOutput', onOutput);
-    const input = terminal.onData(send);
+    const input = terminal.onData((data) => latestSend.current(data));
     const resized = terminal.onResize(resize);
     void open();
     return () => {
@@ -141,36 +165,13 @@ function TerminalView({ teamId, sessionId, online, running }: { teamId: string; 
       {!available && <p className="banner">{tr('No connection to this PC. The agent keeps working.', 'Sem ligação a este PC. O agente continua a trabalhar.')}</p>}
       <ErrorText>{available ? problem : null}</ErrorText>
       <div className="terminal" ref={host} />
-      {running && <Composer disabled={!available} send={send} />}
+      {running && (
+        <Composer disabled={!available} onSubmit={(text) => submitMessage(send, text)}>
+          <div className="keys">
+            {KEYS.map(([label, data, name]) => <button key={name} aria-label={name} disabled={!available} onClick={() => send(data)}>{label}</button>)}
+          </div>
+        </Composer>
+      )}
     </>
-  );
-}
-
-function Composer({ disabled, send }: { disabled: boolean; send: (data: string) => void }) {
-  const [text, setText] = useState('');
-  const submit = () => {
-    if (!text.trim() || disabled) return;
-    // Colagem delimitada: as quebras de linha ficam na mensagem em vez de a enviarem a meio.
-    send(text.includes('\n') ? `${ESC}[200~${text}${ESC}[201~` : text);
-    setTimeout(() => send('\r'), SUBMIT_DELAY_MS);
-    setText('');
-  };
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      submit();
-    }
-  };
-  return (
-    <div className="composer">
-      <div className="keys">
-        {KEYS.map(([label, data, name]) => <button key={name} aria-label={name} disabled={disabled} onClick={() => send(data)}>{label}</button>)}
-      </div>
-      <div className="inline">
-        <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKeyDown}
-          placeholder={tr('Message to the agent', 'Mensagem para o agente')} aria-label={tr('Message to the agent', 'Mensagem para o agente')} />
-        <button className="primary" disabled={disabled || !text.trim()} onClick={submit}>{tr('Send', 'Enviar')}</button>
-      </div>
-    </div>
   );
 }

@@ -40,25 +40,30 @@ public static partial class CommandLine
 
     public static string Build(string command, IReadOnlyList<string> arguments)
     {
-        var path = Find(command) ?? throw new CommandException(ErrorCodes.AgentNotInstalled, command);
-        var line = Path.GetExtension(path).ToLowerInvariant() is ".cmd" or ".bat"
-            ? BuildForScript(path, arguments)
-            : Join([path, .. arguments]);
+        var (file, rest) = Resolve(command, arguments);
+        var line = $"{Quote(file)} {rest}".TrimEnd();
         return line.Length <= MaxLength ? line : throw new CommandException(ErrorCodes.InvalidRequest, "Command line too long");
     }
 
-    private static string BuildForScript(string path, IReadOnlyList<string> arguments)
+    /// <summary>O programa a lançar e a linha de argumentos dele.</summary>
+    public static (string File, string Arguments) Resolve(string command, IReadOnlyList<string> arguments)
+    {
+        var path = Find(command) ?? throw new CommandException(ErrorCodes.AgentNotInstalled, command);
+        return Path.GetExtension(path).ToLowerInvariant() is ".cmd" or ".bat" ? ResolveScript(path, arguments) : (path, Join(arguments));
+    }
+
+    private static (string, string) ResolveScript(string path, IReadOnlyList<string> arguments)
     {
         // Lançar o .js directamente evita as regras de aspas do cmd.exe.
         var shim = NpmShim().Match(File.ReadAllText(path));
         if (shim.Success && Find("node") is { } node)
         {
             var script = Path.GetFullPath(shim.Groups[1].Value, Path.GetDirectoryName(path)!);
-            if (File.Exists(script)) return Join([node, script, .. arguments]);
+            if (File.Exists(script)) return (node, Join([script, .. arguments]));
         }
         if (arguments.Any(a => a.IndexOfAny(['"', '%', '\r', '\n']) >= 0))
             throw new CommandException(ErrorCodes.InvalidRequest, $"{Path.GetFileName(path)} does not accept these arguments");
-        return $"cmd.exe /d /s /c \"{string.Join(' ', arguments.Prepend(path).Select(a => $"\"{a}\""))}\"";
+        return ("cmd.exe", $"/d /s /c \"{string.Join(' ', arguments.Prepend(path).Select(a => $"\"{a}\""))}\"");
     }
 
     public static string? Find(string command)

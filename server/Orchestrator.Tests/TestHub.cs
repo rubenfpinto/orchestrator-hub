@@ -41,10 +41,10 @@ public sealed class TestHub : IAsyncDisposable
         return client;
     }
 
-    public static async Task<TestHub> Start(int authAttempts = 1000)
+    public static async Task<TestHub> Start(int authAttempts = 1000, int agentsPerAccount = 50)
     {
         var folder = Directory.CreateTempSubdirectory("orchestrator-tests-").FullName;
-        var app = await HubApp.Build(["--Urls=http://127.0.0.1:0", $"--Hub:DataDir={Path.Combine(folder, "hub")}", $"--Hub:AuthAttemptsPerMinute={authAttempts}", "--Logging:LogLevel:Default=Warning"]);
+        var app = await HubApp.Build(["--Urls=http://127.0.0.1:0", $"--Hub:DataDir={Path.Combine(folder, "hub")}", $"--Hub:AuthAttemptsPerMinute={authAttempts}", $"--Hub:AgentsPerAccount={agentsPerAccount}", "--Logging:LogLevel:Default=Warning"]);
         await app.StartAsync();
         return new TestHub(app, folder);
     }

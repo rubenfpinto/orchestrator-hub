@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Orchestrator.Contracts;
 using Orchestrator.Runner;
@@ -23,17 +24,25 @@ public sealed class TestRunner : IAsyncDisposable
         Options = options;
         var data = new LocalData(options);
         var program = new HostProgram(options, NullLogger<HostProgram>.Instance, ProgramDir);
-        _sessions = new SessionManager(options, data, new Prompts(data), program, NullLogger<SessionManager>.Instance);
-        _link = new HubLink(pairing, options, data, _sessions, NullLogger<HubLink>.Instance);
+        var accounts = new Accounts(data, NullLogger<Accounts>.Instance);
+        var prompts = new Prompts(data);
+        var roles = new Roles(data);
+        var models = new ModelCatalog(data, accounts);
+        var choices = new TaskChoices(options);
+        var limits = new AgentLimits(options);
+        var board = new TaskBoard(options);
+        var plans = new ManagerPlans(options);
+        _sessions = new SessionManager(options, data, prompts, choices, limits, new UsageHistory(options), board, plans, accounts, models, roles, program, NullLogger<SessionManager>.Instance);
+        _link = new HubLink(pairing, options, data, _sessions, accounts, models, prompts, roles, choices, limits, board, plans, NullLogger<HubLink>.Instance);
     }
 
     /// <summary>A saída do projecto do runner: a pasta dos testes também o tem, mas com o Hub e tudo o resto.</summary>
     public static string ProgramDir { get; } =
         AppContext.BaseDirectory.Replace("Orchestrator.Tests", "Orchestrator.Runner");
 
-    public static async Task<TestRunner> Start(TestHub hub, PairResponse team)
+    public static async Task<TestRunner> Start(TestHub hub, PairResponse team, RunnerOptions? options = null)
     {
-        var runner = new TestRunner(WriteLocalData(hub), new Pairing(hub.Url, team.TeamId, team.Token));
+        var runner = new TestRunner(options ?? WriteLocalData(hub), new Pairing(hub.Url, team.TeamId, team.Token));
         await runner._link.StartAsync(default);
         return runner;
     }
@@ -60,14 +69,16 @@ public sealed class TestRunner : IAsyncDisposable
             {
                 fake = new
                 {
-                    label = "Fake", command = "cmd", systemPrompt = "firstMessage", sessionId = "preset",
-                    args = new { launch = new[] { new[] { "/k", "echo ready-%ORCH_TEST_SECRET%-%FAKE_HOME%" } }, resume = new[] { new[] { "/k", "echo resumed" } } },
+                    label = "Fake", command = "cmd", systemPrompt = "firstMessage", sessionId = "preset", usage = "claude-transcript",
+                    args = new { launch = new[] { new[] { "/k", "echo ready-%ORCH_TEST_SECRET%-%FAKE_HOME%" } }, resume = new[] { new[] { "/k", "echo resumed" } },
+                        login = new[] { new[] { "/k", "echo login-%FAKE_HOME%" } }, status = new[] { new[] { "/c", "type", @"%FAKE_HOME%\account.json" } } },
+                    notes = "kept as it is: ação",
                     configDirEnv = "FAKE_HOME",
                     profiles = new { @default = new { label = "Default", configDir = "profile-a" } },
                 },
             },
         }));
-        return new RunnerOptions { DataRoot = root, StateDir = Path.Combine(hub.Folder, "state"), ActivityPollMilliseconds = 100 };
+        return new RunnerOptions { DataRoot = root, StateDir = Path.Combine(hub.Folder, "state"), ActivityPollMilliseconds = 100, UsagePollMilliseconds = 100, SnapshotSeconds = 1, AgentsPerPc = Limits.Highest, AgentsPerProject = Limits.Highest };
     }
 
     public async ValueTask DisposeAsync()
@@ -102,8 +113,14 @@ public sealed class RunnerProcess : IDisposable
 }
 
 /// <summary>Junta o conteúdo do terminal como o browser: retrato inicial mais os pedaços com Seq maior.</summary>
-public sealed class TerminalReader
+public sealed partial class TerminalReader
 {
+    /// <summary>Títulos da janela, cores e movimentos do cursor: o Windows pode pô-los no meio de qualquer texto.</summary>
+    [GeneratedRegex(@"\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-9;?]*[ -/]*[@-~]")]
+    private static partial Regex Sequences();
+
+    public static string Plain(string terminal) => Sequences().Replace(terminal, "");
+
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
     private readonly StringBuilder _text = new();
     private readonly List<(long Seq, string Data)> _early = [];
@@ -132,7 +149,7 @@ public sealed class TerminalReader
     {
         for (var end = DateTime.UtcNow + Timeout; DateTime.UtcNow < end; await Task.Delay(50))
             lock (_text)
-                if (_text.ToString().Contains(expected)) return;
+                if (Plain(_text.ToString()).Contains(expected)) return;
         throw new TimeoutException($"\"{expected}\" not found in: {_text}");
     }
 }

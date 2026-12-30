@@ -15,10 +15,10 @@ Connects a Windows PC to the hub. Everything is installed for the current Window
 3. Choose the Orchestrator folder. If the PC already has version 1, choose its folder (the one with `agents.json`). Otherwise keep the suggested one: the files are created from templates. Existing files are never changed.
 4. Enter the hub address and the code. The PC appears in the hub at the end.
 
-A PC without version 1 starts with no projects. Until projects can be registered in the hub, add `projects\<name>\project.json` to the Orchestrator folder:
+A PC without version 1 starts with no projects. Add them in the hub, on the page of the PC: **Add project** lists the folders next to the Orchestrator folder. If the projects are elsewhere, set their folder in `settings.json`:
 
 ```json
-{ "name": "My project", "repoPath": "C:\\Dev\\MyProject" }
+"devRoot": "C:\\Dev"
 ```
 
 Silent installation: `/VERYSILENT /SUPPRESSMSGBOXES /DATAROOT=<folder> /HUB=<address> /CODE=<code>`. The exit code is 10 when the PC could not be configured or connected.

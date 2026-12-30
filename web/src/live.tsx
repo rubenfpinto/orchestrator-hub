@@ -70,4 +70,7 @@ export function useLive(): Live {
 }
 
 export const isRunning = (s: Session) => s.status === 'Running';
-export const needsYou = (s: Session) => isRunning(s) && s.activity === 'NeedsAttention';
+export const isQueued = (s: Session) => s.status === 'Queued';
+/** A correr ou à espera de lugar. */
+export const isOpen = (s: Session) => isRunning(s) || isQueued(s);
+export const needsYou = (s: Session) => isRunning(s) && (s.activity === 'NeedsAttention' || s.asks !== null);

@@ -209,6 +209,19 @@ namespace Orchestrator.Hub.Data.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("Orchestrator.Hub.Data.AccountLimit", b =>
+                {
+                    b.Property<string>("Account")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Max")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Account");
+
+                    b.ToTable("AccountLimits");
+                });
+
             modelBuilder.Entity("Orchestrator.Hub.Data.AuditEntry", b =>
                 {
                     b.Property<int>("Id")

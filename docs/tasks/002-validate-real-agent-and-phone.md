@@ -13,7 +13,7 @@ updated: 2026-12-29
 A task is started, followed and answered from a phone, with Claude Code running on a PC.
 
 ## Porquê
-Everything so far was tested with a fake agent (`cmd.exe`) and a fake push service.
+The chat, permissions, questions, plans, stop, resume and one task through the whole board were tested with the real Claude Code on one PC. The phone, the push service, a second PC and a real agent in an isolated copy were not.
 
 ## Âmbito
 - Inclui: one real session per flow, corrections of what fails.
@@ -21,20 +21,18 @@ Everything so far was tested with a fake agent (`cmd.exe`) and a fake push servi
 
 ## Onde mexer
 - `server/Orchestrator.Runner/Sessions/` (`SessionManager`, `ActivityHook`, `LiveTerminal`).
-- `web/src/pages/Session.tsx`, `web/src/push.ts`, `web/public/sw.js`.
+- `web/src/pages/Session.tsx`, `web/src/chat.tsx`, `web/src/push.ts`, `web/public/sw.js`.
 
 ## Abordagem sugerida
 1. Install the runner on a second PC with the installer, sign out and in again, and confirm that it reconnects. Pair it and start a free session with a low-cost model.
-2. Check the folder trust dialog, a permission request, the end of a turn, stop and resume.
-3. Send a message of several lines from the message box: it is sent as a bracketed paste followed by Enter after 80 ms.
-4. Install the PWA on the phone (on iPhone, from Add to Home Screen), turn notifications on and tap a notification with the application closed and open.
+2. Answer a permission request and a question from the phone, in the chat.
+3. Start a task in an isolated copy and check that the agent commits on its own branch without asking, and does not merge. Create a conflict and use "Integrate with agent".
+4. Install the PWA on the phone (on iPhone, from Add to Home Screen; the browser built into the Claude application cannot register `sw.js`, so use a normal browser), turn notifications on and tap a notification with the application closed and open.
 5. Measure the hook: `Orchestrator.Runner.exe hook` took 225 to 700 ms and runs after every tool call. If it slows the agent, use an asynchronous hook or a smaller executable.
 
 ## Critérios de aceitação
-- [ ] The states change correctly: working, needs attention, waiting.
 - [ ] A permission can be approved from the phone.
 - [ ] The three notification types arrive with the phone locked and open the right session.
-- [ ] Resume continues the same conversation.
 
 ## Como verificar
 - Manual test with the user, one flow at a time.

@@ -4,6 +4,8 @@ import { useCallback, useMemo, useState, type FormEvent, type ReactNode } from '
 import { Link } from 'react-router';
 import type { Session, Team } from './api';
 import { ago, tr } from './i18n';
+import { roleName } from './role-name';
+import { newTokens, shortTokens } from './usage';
 
 export type Tone = 'work' | 'ok' | 'needs' | 'error' | 'off';
 
@@ -17,10 +19,21 @@ export const Logo = () => (
   </svg>
 );
 
+const waitText = (reason: Session['wait']) => ({
+  Pc: tr('waiting for a place on this PC', 'à espera de lugar neste PC'),
+  Project: tr('waiting for a place in this project', 'à espera de lugar neste projecto'),
+  Account: tr('waiting for a place in this account', 'à espera de lugar nesta conta'),
+  Folder: tr('waiting for the project folder to be free', 'à espera que a pasta do projecto fique livre'),
+  Hub: tr('waiting for the hub to confirm the account', 'à espera que o hub confirme a conta'),
+})[reason ?? 'Pc'];
+
 export function sessionState(s: Session): { tone: Tone; text: string } {
+  if (s.status === 'Queued') return { tone: 'off', text: `${tr('In the queue', 'Na fila')}, ${waitText(s.wait)}` };
   if (s.status === 'Failed') return { tone: 'error', text: tr('Failed', 'Falhou') };
   if (s.status === 'Interrupted') return { tone: 'off', text: tr('Interrupted', 'Interrompida') };
   if (s.status === 'Ended') return { tone: 'off', text: tr('Ended', 'Terminada') };
+  if (s.asks) return { tone: 'needs', text: s.asks === 'Plan' ? tr('Has a plan to approve', 'Tem um plano para aprovar') : tr('Asks you to complete a task', 'Pede para concluir uma task') };
+  if (s.waitsForAgents && s.activity === 'Waiting') return { tone: 'ok', text: tr('Waiting for the agents', 'À espera dos agentes') };
   switch (s.activity) {
     case 'Working': return { tone: 'work', text: tr('Working', 'A trabalhar') };
     case 'NeedsAttention': return { tone: 'needs', text: tr('Needs you', 'Precisa de si') };
@@ -29,14 +42,20 @@ export function sessionState(s: Session): { tone: Tone; text: string } {
   }
 }
 
+/** O PC não sabe a língua de quem está a ver: o modo é acrescentado aqui. */
+export const sessionTitle = (session: Session) =>
+  session.kind === 'Organize' ? `${session.title} · ${tr('organise', 'organizar')}`
+    : session.kind === 'Manager' ? `${session.title} · ${tr('manager', 'gestor')}`
+    : session.kind === 'Review' ? `${session.title} · ${tr('review', 'revisão')}` : session.title;
+
 export function SessionRow({ team, session, showTeam = false }: { team: Team; session: Session; showTeam?: boolean }) {
   const state = sessionState(session);
   return (
     <Link className={`row ${state.tone === 'needs' ? 'highlight' : ''}`} to={`/teams/${team.id}/sessions/${session.id}`}>
       <Dot tone={state.tone} />
       <span className="grow">
-        <strong className="ellipsis">{session.title}</strong>
-        <small className="ellipsis">{showTeam && `${team.name} · `}{(state.tone === 'needs' && session.activityMessage) || state.text}</small>
+        <strong className="ellipsis">{sessionTitle(session)}</strong>
+        <small className="ellipsis">{showTeam && `${team.name} · `}{session.role && `${roleName(team, session.role)} · `}{(state.tone === 'needs' && session.activityMessage) || state.text}{session.copy && ` · ${session.copy.branch}`}{session.usage && ` · ${shortTokens(newTokens(session.usage))} tokens`}</small>
       </span>
       <small>{ago(session.endedAt ?? session.createdAt)}</small>
     </Link>

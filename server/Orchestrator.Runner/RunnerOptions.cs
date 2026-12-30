@@ -15,8 +15,27 @@ public sealed class RunnerOptions
     public string StateDir { get; set; } = "";
     public int SnapshotSeconds { get; set; } = 15;
     public int ActivityPollMilliseconds { get; set; } = 1000;
+    public int UsagePollMilliseconds { get; set; } = 5000;
     /// <summary>Quantas sessões, das mais recentes, se mostram no Hub.</summary>
     public int SessionHistory { get; set; } = 50;
+
+    /// <summary>Quantos agentes podem trabalhar ao mesmo tempo, enquanto não se escolher outro valor no Hub.</summary>
+    public int AgentsPerPc { get; set; } = 3;
+    public int AgentsPerProject { get; set; } = 2;
+    /// <summary>Quantos dias uma task concluída fica no quadro.</summary>
+    public int DoneDays { get; set; } = 7;
+    /// <summary>Quantos dias de uso de tokens se guardam, incluindo hoje.</summary>
+    public int UsageDays { get; set; } = 7;
+
+    /// <summary>Quanto tempo se dá ao agente para parar, antes de lhe enviar uma mensagem.</summary>
+    public int InterruptMilliseconds { get; set; } = 1500;
+
+    /// <summary>Quantos passos pode ter um plano do gestor.</summary>
+    public int PlanSteps { get; set; } = 10;
+    /// <summary>Quantas vezes o gestor pode repetir um passo já acabado, por exemplo para corrigir o que a revisão encontrou.</summary>
+    public int PlanRounds { get; set; } = 2;
+    /// <summary>Quantas mensagens pode enviar ao agente de um passo, contando as anteriores.</summary>
+    public int PlanMessages { get; set; } = 10;
 
     /// <summary>Nome da tarefa agendada que arranca o runner com o Windows.</summary>
     public string TaskName { get; set; } = "Orchestrator Runner";
@@ -30,6 +49,11 @@ public sealed class RunnerOptions
     public string SettingsFile => Path.Combine(ResolvedStateDir, "settings.json");
     public string LogFile => Path.Combine(ResolvedStateDir, "runner.log");
     public string LockFile => Path.Combine(ResolvedStateDir, "runner.lock");
+    public string ChoicesFile => Path.Combine(ResolvedStateDir, "choices.json");
+    public string LimitsFile => Path.Combine(ResolvedStateDir, "limits.json");
+    public string BoardFile => Path.Combine(ResolvedStateDir, "board.json");
+    public string PlansFile => Path.Combine(ResolvedStateDir, "plans.json");
+    public string UsageFile => Path.Combine(ResolvedStateDir, "usage.json");
     public string SessionsDir => Path.Combine(ResolvedStateDir, "sessions");
 }
 

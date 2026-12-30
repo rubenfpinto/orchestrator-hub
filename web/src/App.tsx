@@ -3,6 +3,8 @@ import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router';
 import { api, type AuthState } from './api';
 import { tr } from './i18n';
 import { LiveProvider, needsYou, useLive } from './live';
+import { BoardPage } from './pages/Board';
+import { LimitsPage } from './pages/Limits';
 import { Login } from './pages/Login';
 import { Home } from './pages/Home';
 import { ProjectPage } from './pages/Project';
@@ -71,6 +73,8 @@ function Shell() {
             </NavLink>
           ))}
         </div>
+        <NavLink to="/board" className="nav-board">{tr('Board', 'Quadro')}</NavLink>
+        <NavLink to="/limits" className="nav-limits">{tr('Limits', 'Limites')}</NavLink>
         <NavLink to="/settings" className="nav-settings">{tr('Settings', 'Definições')}</NavLink>
       </nav>
       <main className="main">
@@ -81,6 +85,8 @@ function Shell() {
             <Route path="teams/:teamId" element={<TeamPage />} />
             <Route path="teams/:teamId/projects/:projectId" element={<ProjectPage />} />
             <Route path="teams/:teamId/sessions/:sessionId" element={<SessionPage />} />
+            <Route path="board" element={<BoardPage />} />
+            <Route path="limits" element={<LimitsPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

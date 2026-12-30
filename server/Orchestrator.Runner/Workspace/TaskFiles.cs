@@ -7,6 +7,7 @@ namespace Orchestrator.Runner.Workspace;
 public static partial class TaskFiles
 {
     /// <summary>Uma ideia por detalhar não se pode lançar; também é o estado de uma task sem estado.</summary>
+    public const string ReadyStatus = "pronta";
     public const string NotReadyStatus = "por-detalhar";
 
     [GeneratedRegex(@"\A---\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\z)", RegexOptions.Singleline)]
@@ -52,7 +53,8 @@ public static partial class TaskFiles
         return Parse(file!, File.ReadAllText(path));
     }
 
-    public static TaskDetail Parse(string file, string text)
+    /// <summary>Os campos do cabeçalho de um documento, e o resto do texto.</summary>
+    public static (IReadOnlyDictionary<string, string> Fields, string Body) Split(string text)
     {
         var meta = new Dictionary<string, string>();
         var match = Frontmatter().Match(text);
@@ -65,6 +67,12 @@ public static partial class TaskFiles
                 if (field.Success) meta[field.Groups[1].Value] = Clean(field.Groups[2].Value);
             }
         }
+        return (meta, body);
+    }
+
+    public static TaskDetail Parse(string file, string text)
+    {
+        var (meta, body) = Split(text);
         string Get(string key) => meta.GetValueOrDefault(key) ?? "";
         var heading = Heading().Match(body);
         var info = new TaskInfo(

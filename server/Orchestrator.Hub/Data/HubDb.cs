@@ -9,12 +9,14 @@ public sealed class HubDb(DbContextOptions<HubDb> options) : IdentityDbContext<I
     public DbSet<Team> Teams => Set<Team>();
     public DbSet<PairingCode> PairingCodes => Set<PairingCode>();
     public DbSet<PushDevice> PushDevices => Set<PushDevice>();
+    public DbSet<AccountLimit> AccountLimits => Set<AccountLimit>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
         builder.Entity<PushDevice>().HasIndex(d => d.Endpoint).IsUnique();
+        builder.Entity<AccountLimit>().HasKey(l => l.Account);
         builder.Entity<PairingCode>().HasIndex(c => c.CodeHash).IsUnique();
     }
 }
@@ -46,6 +48,14 @@ public sealed class PushDevice
     public required string P256dh { get; set; }
     public required string Auth { get; set; }
     public required string Language { get; set; }
+}
+
+/// <summary>Só as contas com um limite escolhido.</summary>
+public sealed class AccountLimit
+{
+    /// <summary>Identificador que os runners calculam; não diz qual é a conta.</summary>
+    public required string Account { get; init; }
+    public required int Max { get; set; }
 }
 
 public sealed class AuditEntry
