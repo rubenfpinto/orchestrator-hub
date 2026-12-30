@@ -18,3 +18,5 @@ dist/
 # Interface compiled into the hub
 /server/Orchestrator.Hub/wwwroot/
 *.tsbuildinfo
+/deploy/hub/.env
+/deploy/hub/backups/

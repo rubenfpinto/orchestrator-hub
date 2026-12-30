@@ -1,0 +1,35 @@
+name: orchestrator-hub
+
+services:
+  hub:
+    build:
+      context: ../..
+      dockerfile: deploy/hub/Dockerfile
+    image: orchestrator-hub
+    restart: unless-stopped
+    # The hub listens on 127.0.0.1 of the machine and trusts only a proxy on that same address (Tailscale Serve).
+    # With the network of Docker the proxy would have another address and the hub would ignore its headers.
+    network_mode: host
+    environment:
+      Urls: http://127.0.0.1:${HUB_PORT:-4320}
+      # Contact sent to the push services (mailto: or https:). Set it in .env, which is not in git.
+      Hub__PushSubject: ${HUB_PUSH_SUBJECT:-https://localhost}
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${HUB_PORT:-4320} && printf 'GET /api/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+    logging:
+      driver: json-file
+      options: { max-size: 5m, max-file: "3" }
+
+volumes:
+  data:
+    name: orchestrator-hub-data

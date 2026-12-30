@@ -98,7 +98,7 @@ Security (whoever enters the hub can run code on every PC):
 - State changes and the real-time connection are accepted only from the page itself (`Origin` check).
 - Pairing codes work once and expire. The hub stores only the hash of the runner token; on the PC it is encrypted for the Windows account (DPAPI). Removing a team closes its connection immediately.
 - The runner accepts only project, task and agent names that exist in its own configuration, never paths. The only exception is reading the files of a project, with relative paths that git must know.
-- The hub listens on `127.0.0.1` and needs an HTTPS proxy in front of it. Forwarded headers are accepted only from the same machine.
+- The hub listens on `127.0.0.1` and needs an HTTPS proxy in front of it. In Docker (`deploy/hub/`) it uses the network of the machine for this reason, runs without privileges and keeps its data in the volume `orchestrator-hub-data`. Forwarded headers are accepted only from the same machine.
 - The `data/` folder of the hub contains the database and the signing keys, and must be protected and backed up.
 
 Build, run and test:

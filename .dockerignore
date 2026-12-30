@@ -1,0 +1,11 @@
+# Only the sources of the hub. The local data (logins, projects) must never enter the build.
+*
+!server/Orchestrator.Contracts
+!server/Orchestrator.Hub
+!web
+**/node_modules
+**/bin
+**/obj
+**/*.tsbuildinfo
+server/Orchestrator.Hub/wwwroot
+server/Orchestrator.Hub/data

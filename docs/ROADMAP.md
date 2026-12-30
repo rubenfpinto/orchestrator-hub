@@ -7,8 +7,8 @@ Updated: 2026-12-30. The design is described in [CONTEXT.md](CONTEXT.md).
 - **Online platform in progress** (branch `platform-dotnet`, folders `server/` and `web/`): .NET 10 hub and runner with a React PWA.
 - **What works:** account with two-factor login, pairing of PCs, projects and tasks, start / resume / stop of agents, agents that survive a restart of the runner, terminal on PC and phone, session states, push notifications, runner installer, isolated copies with integration from the hub, token usage per session and per day, profiles with login from the hub, model list of each account, registering and archiving projects, Organise mode and instruction categories, preview, last choice per task, paginated tasks, chat with approvals and questions answered from the hub, changes and files of a project (read-only), limits per PC, project and account with a queue, tokens per project, per role and per day, task board per project and global with one branch per task and a review mode, roles editable on the PC and in the hub, illustrated room per project.
 - **Tested with the real Claude Code** (2.1.358, Haiku, in a throwaway repository): folder trust, chat, permissions, questions, plan approval, stop, resume, a restart of the hub and the runner with an open request, and one task through the whole board (commit on its branch, automatic move to review, review by an agent, completion), and the reviewer, which had no `Edit`, `Write` or `NotebookEdit` tool, also after being resumed. The manager too: one plan with a new task and its review, from the request to the integration, without permission requests. Everything else was tested with a fake agent, on one Windows PC.
-- **What was not tested:** the manager with the real Claude Code in a plan with corrections, several tasks or steps in parallel, a real phone and push service, the hub on Linux, more than one PC, a real agent login, a real agent in an isolated copy, conflicts and tasks in parallel with real agents, the runner installer on a clean PC and after a real Windows login.
-- **Hosting decided:** the hub runs on a separate mini PC with Linux, reached through Tailscale. It is installed at the end, by decision of the user.
+- **What was not tested:** the manager with the real Claude Code in a plan with corrections, several tasks or steps in parallel, a real phone and push service, the hub behind the real Tailscale, more than one PC, a real agent login, a real agent in an isolated copy, conflicts and tasks in parallel with real agents, the runner installer on a clean PC and after a real Windows login.
+- **Hosting:** the hub runs in Docker on a separate mini PC with Linux, reached through Tailscale ([deploy/hub/README.md](../deploy/hub/README.md)). Tested on Ubuntu (WSL 2) with throwaway data: account, login behind the headers of an HTTPS proxy, a Windows runner, automatic start, update with backup, restore. Left: install it on the mini PC (001).
 - **How to continue:** read "Online platform" in [CONTEXT.md](CONTEXT.md#online-platform), then follow the order in "Order of work" below. Each step has a file in [tasks/](tasks/).
 - **Tests of the platform:** 87 pass and 1 is skipped (`dotnet test server/Orchestrator.Tests`). The skipped one installs, updates and uninstalls the runner; see [deploy/runner/README.md](../deploy/runner/README.md).
 - **Version 1 remains in use** until the platform reaches parity (task 006).
@@ -31,7 +31,7 @@ Target workflow: the user opens the hub, chooses a team (PC) and a project, and 
 |---|---|---|
 | 1 | 006 Parity with version 1 (features done; left: use it on real projects, then remove version 1 with approval) | Now |
 | 2 | 013 Releases | After 001 |
-| 3 | 001 Hub on the mini PC | At the end, by decision of the user |
+| 3 | 001 Hub on the mini PC (scripts and guide done; the user installs it) | Now |
 | 4 | 002 Real agent and phone | After 001; the part without the phone can be done earlier |
 
 Tasks marked `por-detalhar` must be detailed with the user before any code is written. When a task is complete, delete its file, tick its item below and update "Current status".
@@ -54,6 +54,7 @@ Tasks marked `por-detalhar` must be detailed with the user before any code is wr
 - [x] Projects, tasks, start, resume and stop of sessions; terminal in the browser with a message box and extra keys for phones.
 - [x] Session states and push notifications (needs attention, finished, failed).
 - [x] First version of the team room (running agents and their state).
+- [x] Docker image of the hub, with install, update, backup and restore scripts.
 - [ ] Install the hub on the mini PC (001).
 - [ ] Test push on a real phone and a session with a real agent (002).
 - [x] Terminals in a separate process, so that updating or restarting the runner does not stop the agents.

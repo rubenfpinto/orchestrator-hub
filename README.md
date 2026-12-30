@@ -31,8 +31,8 @@ The hub (.NET 10) serves the interface (React) and relays between the browser an
 ### Current limits
 
 - Tested with real agents only with Claude Code, on one PC. The manager works only with Claude Code.
-- Not yet tested: the hub on Linux, notifications on a real phone, and several PCs.
-- The hub has no installer yet. It listens on `127.0.0.1` and needs an HTTPS proxy to be used from other devices. **Do not expose it to the internet:** whoever controls the hub can start agents on the paired PCs.
+- Not yet tested: notifications on a real phone, and several PCs.
+- The hub listens on `127.0.0.1` and needs an HTTPS proxy to be used from other devices. **Do not expose it to the internet:** whoever controls the hub can start agents on the paired PCs.
 
 ### Try it on one PC
 
@@ -55,7 +55,7 @@ dotnet run --project server/Orchestrator.Runner -- pair http://127.0.0.1:4320 <c
 dotnet run --project server/Orchestrator.Runner
 ```
 
-The installer of the runner is described in [deploy/runner/README.md](deploy/runner/README.md). The architecture is in [docs/CONTEXT.md](docs/CONTEXT.md#online-platform) and the planned work in [docs/ROADMAP.md](docs/ROADMAP.md).
+To use it from other PCs and from the phone, install the hub on a Linux machine with Docker ([deploy/hub/README.md](deploy/hub/README.md)) and the runner on each PC ([deploy/runner/README.md](deploy/runner/README.md)). The architecture is in [docs/CONTEXT.md](docs/CONTEXT.md#online-platform) and the planned work in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Version 1
 
