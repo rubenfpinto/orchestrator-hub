@@ -30,6 +30,8 @@ internal sealed class WindowsTerminal : IPseudoTerminal
     /// <summary>O processo recebe o ambiente deste.</summary>
     public static unsafe WindowsTerminal Start(string commandLine, string workingDirectory, int columns, int rows)
     {
+        // Quem lançou o runner pode ter mandado ignorar o Ctrl+C, e isso herda-se: o agente não se podia interromper.
+        SetConsoleCtrlHandler(0, false);
         Check(CreatePipe(out var consoleInput, out var input, 0, 0));
         Check(CreatePipe(out var output, out var consoleOutput, 0, 0));
         nint console;
@@ -232,6 +234,9 @@ internal sealed class WindowsTerminal : IPseudoTerminal
         public ulong ReadOperations, WriteOperations, OtherOperations, ReadTransfer, WriteTransfer, OtherTransfer;
         public nuint ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
     }
+
+    [DllImport("kernel32")]
+    private static extern bool SetConsoleCtrlHandler(nint handler, bool add);
 
     [DllImport("kernel32", SetLastError = true)]
     private static extern bool CreatePipe(out SafeFileHandle read, out SafeFileHandle write, nint attributes, int size);

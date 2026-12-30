@@ -16,17 +16,20 @@ jobs:
     name: Platform (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
       - name: Tests
-        run: dotnet test server/Orchestrator.Tests --nologo --logger "console;verbosity=normal"
+        run: dotnet test server/Orchestrator.Tests --nologo --logger "console;verbosity=normal" 2>&1 | tee tests.log
       # Installs, updates and removes the runner for real, with a temporary hub and a fake agent.
       - name: Install script
         if: runner.os != 'Windows'
@@ -41,15 +44,21 @@ jobs:
           done
           export ORCH_TEST_INSTALLER="$(ls -d "$RUNNER_TEMP"/packages/*-0.1.0-*/install.sh)"
           export ORCH_TEST_INSTALLER_UPDATE="$(ls -d "$RUNNER_TEMP"/packages/*-0.1.1-*/install.sh)"
-          dotnet test server/Orchestrator.Tests --no-build --nologo --filter InstallScriptTests --logger "console;verbosity=normal"
+          dotnet test server/Orchestrator.Tests --no-build --nologo --filter InstallScriptTests --logger "console;verbosity=normal" 2>&1 | tee -a tests.log
+      # The log needs a GitHub login; annotations do not.
+      - name: Show the failures
+        if: failure()
+        run: |
+          grep -E -A 12 "\[FAIL\]|Error Message|error (CS|NETSDK|MSB)" tests.log | grep -vE "^--|End of stack" | head -80 |
+            awk 'BEGIN { printf "::error title=Failed tests::" } { gsub("%", "%25"); gsub("\r", ""); printf "%s%%0A", substr($0, 1, 300) } END { print "" }'
 
   web:
     name: Interface
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
       - run: npm ci

@@ -106,10 +106,13 @@ public sealed class RunnerRestartTests
             session = await setup.StartSession();
             exiting = await setup.StartSession();
             browser = await setup.OpenBrowser(session.Id);
+            // Largo, para o que se escreve caber numa linha mesmo com uma pasta temporária de nome comprido.
+            await browser.Resize(400, 30);
             child = await setup.StartChild(browser, ownSession: true);
             await browser.Type(TestShell.WaitThen(3, TestShell.Echo("late")));
             await browser.Terminal.WaitFor(TestShell.Typed("late"));
             await using var other = await setup.OpenBrowser(exiting.Id);
+            await other.Resize(400, 30);
             await other.Type(TestShell.WaitThen(2, "exit 7"));
             // O runner morre já a seguir: o que se escreveu tem de já estar no agente.
             await other.Terminal.WaitFor("exit 7");
