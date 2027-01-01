@@ -9,10 +9,11 @@ created: 2026-12-30
 updated: 2026-12-30
 ---
 
-## Progress (2026-12-30)
-- Done: steps 1 to 3 and 5 of the approach, except running GitHub Actions, which needs a push. macOS code written, never run.
+## Progress (2027-01-01)
+- Done: steps 1 to 5 of the approach. GitHub Actions passed on the three systems, with a fake agent. Its macOS machines are sometimes not available; the run must then be repeated.
+- Found by GitHub Actions: a task could stay in "Doing" after the agent finished, when its turn was shorter than the interval between checks. Corrected.
 - Tested on Ubuntu (WSL 2): all the tests in a container, and the install script with systemd.
-- Left: push and correct what GitHub Actions finds (macOS above all); the installer test on Windows; the real Claude Code on Linux and on the Mac; publishing the packages (013).
+- Left: the installer test on Windows; the real Claude Code on Linux and on the Mac; publishing the packages (013).
 
 ## Objectivo
 The runner works on Windows, on Linux and on Macs with Apple Silicon, with the same features.
@@ -51,7 +52,7 @@ Only these parts depend on Windows (`server/Orchestrator.Runner/`):
 6. **Real test** with Claude Code: one short session on Linux and one on the Mac, with the user.
 
 ## Critérios de aceitação
-- [ ] The tests pass on Windows, Linux and macOS in GitHub Actions.
+- [x] The tests pass on Windows, Linux and macOS in GitHub Actions.
 - [ ] (Windows and Linux done) On the three systems, an agent keeps running when the runner stops, and the runner finds it again.
 - [ ] (Windows and Linux done) Stopping a session also ends what the agent started.
 - [ ] The runner starts by itself after the login; on a Linux without a screen, after the machine starts.

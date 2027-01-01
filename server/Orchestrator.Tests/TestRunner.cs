@@ -147,11 +147,15 @@ public sealed partial class TerminalReader
         }
     }
 
+    public bool Shows(string expected)
+    {
+        lock (_text) return Plain(_text.ToString()).Contains(expected);
+    }
+
     public async Task WaitFor(string expected)
     {
         for (var end = DateTime.UtcNow + Timeout; DateTime.UtcNow < end; await Task.Delay(50))
-            lock (_text)
-                if (Plain(_text.ToString()).Contains(expected)) return;
+            if (Shows(expected)) return;
         throw new TimeoutException($"\"{expected}\" not found in: {_text}");
     }
 }

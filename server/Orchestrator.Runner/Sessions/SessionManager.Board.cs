@@ -12,7 +12,9 @@ public sealed partial class SessionManager
 {
     private static readonly TimeSpan StopTime = TimeSpan.FromSeconds(20);
     /// <summary>O que já se verificou de cada task, para não perguntar ao git a cada volta.</summary>
-    private readonly ConcurrentDictionary<(string Project, string File), (string Session, SessionStatus Status, AgentActivity Activity)> _settled = new();
+    private readonly ConcurrentDictionary<(string Project, string File), (string Session, int Turns, SessionStatus Status, AgentActivity Activity)> _settled = new();
+    /// <summary>Quantas vezes cada agente começou a trabalhar. Sem isto, uma vez mais curta do que o intervalo entre verificações passava despercebida.</summary>
+    private readonly ConcurrentDictionary<string, int> _turns = new();
     /// <summary>Como estava o cartão antes de a sessão ficar com a pasta. Null = não estava no quadro.</summary>
     private readonly ConcurrentDictionary<string, BoardCard?> _claims = new();
 
@@ -118,6 +120,8 @@ public sealed partial class SessionManager
     private async Task<bool> HasFinished(ProjectDefinition project, BoardCard card)
     {
         var key = (project.Id, card.File);
+        // Lidas antes das sessões: se o agente recomeçar a meio, a próxima volta verifica outra vez.
+        var turns = _turns.ToDictionary();
         var session = SessionsOfTask(project.Id, card.File).Where(s => s.Kind == SessionKind.Task).MaxBy(s => s.CreatedAt);
         if (session is null || session.UsesSlot || _admitted.ContainsKey(session.Id) || _launching.ContainsKey(session.Id)
             || session.Status == SessionStatus.Queued || session.Status == SessionStatus.Running && session.Activity != AgentActivity.Waiting)
@@ -125,7 +129,7 @@ public sealed partial class SessionManager
             _settled.TryRemove(key, out _);
             return false;
         }
-        var state = (session.Id, session.Status, session.Activity);
+        var state = (session.Id, turns.GetValueOrDefault(session.Id), session.Status, session.Activity);
         if (_settled.TryGetValue(key, out var seen) && seen == state) return false;
         _settled[key] = state;
         if (card is not { Branch: { } branch, BaseBranch: { } origin }) return session.Status == SessionStatus.Ended;

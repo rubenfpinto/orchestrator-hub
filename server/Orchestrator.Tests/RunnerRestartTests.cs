@@ -13,10 +13,12 @@ public sealed class RunnerRestartTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
 
-    private static async Task WaitUntil(Func<bool> condition, string what)
+    private static Task WaitUntil(Func<bool> condition, string what) => WaitUntil(() => Task.FromResult(condition()), what);
+
+    private static async Task WaitUntil(Func<Task<bool>> condition, string what)
     {
         for (var end = DateTime.UtcNow + Timeout; DateTime.UtcNow < end; await Task.Delay(50))
-            if (condition()) return;
+            if (await condition()) return;
         throw new TimeoutException(what);
     }
 
@@ -159,10 +161,16 @@ public sealed class RunnerRestartTests
         var session = await setup.StartSession();
         await using var browser = await setup.OpenBrowser(session.Id);
         await browser.Type(OperatingSystem.IsWindows() ? "ping -n 300 127.0.0.1 >nul" : "sleep 300");
-        await Task.Delay(1000);
-        await browser.Press("\x03");
-        await browser.Type(TestShell.Echo("free"));
-        await browser.Terminal.WaitFor(TestShell.Result("free"));
+        // Num PC ocupado o programa pode ainda não ter arrancado quando o Ctrl+C chega: insiste.
+        await WaitUntil(async () =>
+        {
+            await Task.Delay(1000);
+            await browser.Press("\x03");
+            await Task.Delay(200);
+            await browser.Type(TestShell.Echo("free"));
+            await Task.Delay(500);
+            return browser.Terminal.Shows(TestShell.Result("free"));
+        }, "Ctrl+C did not interrupt the program");
 
         await browser.Resize(97, 31);
         await Task.Delay(500);

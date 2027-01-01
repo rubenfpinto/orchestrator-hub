@@ -91,6 +91,8 @@ public sealed partial class SessionManager(RunnerOptions options, LocalData data
             info = WithSlot(change(current.Info));
             if (info == current.Info) return info;
             Save(current with { Info = info });
+            // Só depois de guardar: quem ler o número novo já não encontra o estado antigo.
+            if (info.Activity == AgentActivity.Working && current.Info.Activity != AgentActivity.Working) _turns.AddOrUpdate(id, 1, (_, n) => n + 1);
         }
         Changed?.Invoke(info);
         return info;

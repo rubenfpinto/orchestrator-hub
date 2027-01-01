@@ -30,7 +30,7 @@ The hub (.NET 10) serves the interface (React) and relays between the browser an
 
 ### Current limits
 
-- Tested with real agents only with Claude Code, on one Windows PC. On Linux the runner was tested with a fake agent; on macOS it was not tested yet. The manager works only with Claude Code.
+- Tested with real agents only with Claude Code, on one Windows PC. On Linux and macOS the runner was tested only with a fake agent. The manager works only with Claude Code.
 - Not yet tested: notifications on a real phone, and several PCs.
 - The hub listens on `127.0.0.1` and needs an HTTPS proxy to be used from other devices. **Do not expose it to the internet:** whoever controls the hub can start agents on the paired PCs.
 

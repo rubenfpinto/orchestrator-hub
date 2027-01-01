@@ -176,7 +176,7 @@ public sealed partial class SessionManager
             if (card is not { Column: BoardColumn.Doing }) return running ? PlanStepState.Waiting : PlanStepState.Failed;
             if (!running && step.State == PlanStepState.Failed) return PlanStepState.Failed;
             // O quadro ainda não verificou se o trabalho está completo.
-            if (!_settled.TryGetValue((projectId, step.TaskFile!), out var seen) || seen != (session.Id, session.Status, session.Activity)) return session.Status == SessionStatus.Failed ? PlanStepState.Failed : PlanStepState.Running;
+            if (!_settled.TryGetValue((projectId, step.TaskFile!), out var seen) || seen != (session.Id, _turns.GetValueOrDefault(session.Id), session.Status, session.Activity)) return session.Status == SessionStatus.Failed ? PlanStepState.Failed : PlanStepState.Running;
             return running ? PlanStepState.Waiting : PlanStepState.Failed;
         }
     }

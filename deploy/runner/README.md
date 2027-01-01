@@ -7,7 +7,7 @@ Connects a PC to the hub. Everything is installed for the current user, without 
 
 ## Linux and macOS
 
-Linux on x64 or ARM64, with systemd; macOS on Apple Silicon. **macOS is not tested yet.**
+Linux on x64 or ARM64, with systemd; macOS on Apple Silicon. **On both, tested only with a fake agent so far, not with the real Claude Code.**
 
 Before installing: sign in with the user that has the logins of the agents, and open one agent in this terminal to confirm that it is found. The `PATH` of this moment is saved for the runner; after installing an agent in a new folder, run the script again.
 
